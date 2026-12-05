@@ -16,7 +16,31 @@ LTX_ENGINE_LABELS = {"2.3": "LTX 2.3 — Q4 GGUF (actual)",
                      "2.5": "LTX 2.5 — 22B INT8 (notebooks: imagen→video + lipsync)"}
 LTX25_IDLE_S = float(os.environ.get("LTX25_IDLE_S", "240"))
 
-LTX25NB_BASE    = "/tmp/ltx25nb"
+def _pick_base(name):
+    """Dónde viven venv/repo/temporales: /kaggle/tmp (disco grande) si es apto; si no, /tmp. Evita 'Read-only file system'
+    al llenar /tmp con los varios GB de torch de cada venv."""
+    big, opts, mnt = "/kaggle/tmp", "", ""
+    try:
+        if os.path.isdir(big) and os.access(big, os.W_OK) and shutil.disk_usage(big).free > 40 * 1024**3:
+            for l in open("/proc/mounts"):
+                f = l.split()
+                if len(f) > 3 and (big + "/").startswith(f[1].rstrip("/") + "/") and len(f[1]) >= len(mnt):
+                    mnt, opts = f[1], f[3]
+            if "noexec" not in opts.split(","):
+                return f"{big}/{name}"
+    except Exception:
+        pass
+    return f"/tmp/{name}"
+
+def _pip_env(base):
+    """pip y los motores usan temporales y caché en el disco grande (la caché se comparte: torch se baja una sola vez)."""
+    e = os.environ.copy()
+    t, c = f"{base}/tmp", os.path.join(os.path.dirname(base), "pipcache")
+    os.makedirs(t, exist_ok=True); os.makedirs(c, exist_ok=True)
+    e.update(TMPDIR=t, PIP_CACHE_DIR=c)
+    return e
+
+LTX25NB_BASE    = _pick_base("ltx25nb")
 LTX25NB_REPO    = f"{LTX25NB_BASE}/Wan2GP"
 LTX25NB_VENV    = f"{LTX25NB_BASE}/venv"
 LTX25NB_PY      = f"{LTX25NB_VENV}/bin/python"
@@ -99,7 +123,7 @@ def _l25_setup_repo():
 
 def _l25_pip(pc, args, timeout=3600):
     p = subprocess.Popen(pc + ["install", "--timeout", "120", "--retries", "5", "--no-warn-conflicts"] + args,
-                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
+                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1, env=_pip_env(LTX25NB_BASE))
     t0, last, tail = time.time(), 0.0, []
     for l in p.stdout:
         l = l.rstrip(); tail = (tail + [l])[-40:]
@@ -156,6 +180,8 @@ def _l25_setup_venv():
     if os.path.exists(marker) and os.path.exists(LTX25NB_PY):
         return
     shutil.rmtree(LTX25NB_VENV, ignore_errors=True)
+    if LTX25NB_BASE != "/tmp/ltx25nb":
+        shutil.rmtree("/tmp/ltx25nb/venv", ignore_errors=True)         # venv viejo en /tmp: libera espacio
     _l25("Creando entorno aislado (venv propio, sin paquetes del sistema)...")
     _l25_run([sys.executable, "-m", "venv", "--without-pip", LTX25NB_VENV], "crear venv")
     pc = [sys.executable, "-m", "pip", "--python", LTX25NB_PY]
@@ -331,6 +357,7 @@ class _LTX25NBBackend:
         for k in ("PYTHONPATH", "PYTHONHOME", "VIRTUAL_ENV", "LD_PRELOAD"):      # nada del entorno principal ni de otros motores
             env.pop(k, None)
         env["PYTHONNOUSERSITE"] = "1"
+        env["TMPDIR"] = _pip_env(LTX25NB_BASE)["TMPDIR"]
         env["PATH"] = os.path.dirname(LTX25NB_PY) + os.pathsep + env.get("PATH", "")
         env.pop("CUDA_VISIBLE_DEVICES", None)                       # las dos T4, como el notebook
         env.update(LTX25NB_WAN2GP=LTX25NB_REPO, LTX25NB_OUT=LTX25NB_OUT, LTX25_MODELS_DIR=LTX25NB_MODELS,

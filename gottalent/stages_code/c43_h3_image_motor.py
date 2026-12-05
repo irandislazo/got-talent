@@ -19,7 +19,7 @@ IMG_SPEED = globals().get("IMG_SPEED", 2)                  # pasos H3: 2 Turbo |
 H3I_IDLE_S = float(os.environ.get("H3I_IDLE_S", "240"))
 H3I_TEXT_ENCODER = "fast"                                  # "fast" Qwen3-VL-4B destilado | "full" Qwen3-VL-32B
 
-H3I_BASE   = "/tmp/h3img"                                  # TODO-aislado: todo lo de H3 vive aquí
+H3I_BASE   = _pick_base("h3img")                                  # TODO-aislado: todo lo de H3 vive aquí
 H3I_REPO   = f"{H3I_BASE}/Wan2GP"
 H3I_VENV   = f"{H3I_BASE}/venv"
 H3I_PY     = f"{H3I_VENV}/bin/python"
@@ -68,7 +68,7 @@ def _h3_run(cmd, what, timeout=1800, **kw):
 
 def _h3_pip(pc, args, timeout=3600):
     p = subprocess.Popen(pc + ["install", "--timeout", "120", "--retries", "5", "--no-warn-conflicts"] + args,
-                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
+                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1, env=_pip_env(H3I_BASE))
     t0, last, tail = time.time(), 0.0, []
     for l in p.stdout:
         l = l.rstrip(); tail = (tail + [l])[-40:]
@@ -139,6 +139,8 @@ def _h3_setup_venv():
             _h3l(f"venv OK → {r.stdout.strip()}"); open(marker, "w").write("ok"); return
         _h3l("⚠️ el venv sigue sin importar bien → lo rehago desde cero.")
     shutil.rmtree(H3I_VENV, ignore_errors=True)
+    if H3I_BASE != "/tmp/h3img":
+        shutil.rmtree("/tmp/h3img/venv", ignore_errors=True)           # venv viejo en /tmp: libera espacio
     _h3l("Creando entorno aislado (venv propio, sin paquetes del sistema)...")
     _h3_run([sys.executable, "-m", "venv", "--without-pip", H3I_VENV], "crear venv")
     pc = [sys.executable, "-m", "pip", "--python", H3I_PY]
@@ -284,6 +286,7 @@ class _H3ImageBackend:
         for k in ("PYTHONPATH", "PYTHONHOME", "VIRTUAL_ENV", "LD_PRELOAD"):      # nada del entorno principal ni de otros motores
             env.pop(k, None)
         env["PYTHONNOUSERSITE"] = "1"
+        env["TMPDIR"] = _pip_env(H3I_BASE)["TMPDIR"]
         env["PATH"] = os.path.dirname(H3I_PY) + os.pathsep + env.get("PATH", "")
         env.pop("CUDA_VISIBLE_DEVICES", None)
         env.update(H3I_WAN2GP=H3I_REPO, H3I_OUT=H3I_OUT, H3I_MODELS_DIR=H3I_MODELS, H3I_DIT_FILE=_H3_DIT,
@@ -381,6 +384,19 @@ if not getattr(_LTXRouter._cur, "_h3_wrapped", False):
     _h3_safe_cur._h3_wrapped = True
     _LTXRouter._cur = _h3_safe_cur
 
+def _h3_edit_prompt(prompt, n_refs):
+    """H3-Image edita con instrucciones que nombran las fotos como <Picture N> y dicen qué se conserva (guía del notebook).
+    Los prompts de Qwen ("imagen 1/2") se traducen; los prompts de Got Talent no se modifican en sus etapas."""
+    t = re.sub(r"(?i)\b(?:de |en )?(?:la |el )?(?:imagen|foto)\s*([1-4])\b", lambda m: m.group(0)[:m.start(1) - m.start(0)].rstrip("0123456789 ")
+               .replace("imagen", "").replace("foto", "").rstrip() + f" <Picture {m.group(1)}>", prompt)
+    if n_refs == 1:
+        return ("Edit <Picture 1> (it is the source image; do not create a new image). " + t.strip() + " "
+                "Everything not mentioned stays EXACTLY the same as <Picture 1>: the same person with identical face, hair, skin tone and body, "
+                "the same outfit and shoes, the microphone in the right hand, the same background, lighting and photographic style. Photorealistic.")
+    return ("<Picture 1> is the person/subject to keep and <Picture 2> is the scene to edit. " + t.strip() + " "
+            "The person keeps the identical face, hair, skin tone, body and outfit of <Picture 1>. "
+            "The rest of <Picture 2> (stage, signs, lights, audience, camera angle) stays EXACTLY the same. Photorealistic.")
+
 class _H3ImageAdapter:
     """Misma interfaz que SDQwenImage21: la Celda 5 y la UI no cambian."""
     def _size(self, w, h):
@@ -391,7 +407,9 @@ class _H3ImageAdapter:
         return _H3IMG.generate(prompt, [], out_png, W, H, seed, IMG_SPEED)
     def edit_with_refs(self, prompt, refs, out_png, w, h, steps, cfg, seed=-1, **kw):
         W, H = self._size(w, h)
-        return _H3IMG.generate(prompt, refs, out_png, W, H, seed, IMG_SPEED)
+        # Edición real: modo "Use the selected size" del notebook (video_prompt_type "I"; el otro modo "KI" toma la foto 1 como
+        # objetivo y no edita) y mínimo 4 pasos (Turbo de 2 pasos pierde fidelidad de identidad al editar).
+        return _H3IMG.generate(_h3_edit_prompt(prompt, len(refs)), refs, out_png, W, H, seed, max(int(IMG_SPEED), 4))
 
 if not getattr(ensure_qwen_image21_models, "_h3_wrapped", False):
     _ORIG_ENSURE_QWEN, _ORIG_SDQWEN = ensure_qwen_image21_models, SDQwenImage21
