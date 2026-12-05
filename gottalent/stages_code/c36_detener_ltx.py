@@ -6,7 +6,7 @@ _objetivo = []
 for p in psutil.process_iter(["pid", "cmdline"]):
     try:
         cmd = " ".join(p.info["cmdline"] or [])
-        if ("run_ltx25_generate.py" in cmd or "run_ltx23_generate.py" in cmd) and p.info["pid"] != _yo:
+        if ("run_ltx25_generate.py" in cmd or "run_ltx23_generate.py" in cmd or "run_ltx25nb_worker.py" in cmd) and p.info["pid"] != _yo:
             _objetivo.append(p)
     except (psutil.NoSuchProcess, psutil.AccessDenied):
         pass

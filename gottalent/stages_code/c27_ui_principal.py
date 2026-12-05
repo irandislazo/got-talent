@@ -573,6 +573,9 @@ def ui_nuevo_video(tpl_slug, personaje):
 def ui_descargar_ltx(preset_label: str):
     global _LTX_PATHS, _LTX_ENGINE
     try:
+        if globals().get("LTX_ENGINE") == "2.5":      # motor LTX-2.5 (notebooks): descarga/prepara el suyo y deja _LTX_PATHS listo
+            _LTX_PATHS = ltx25nb_paths()
+            return ltx25nb_status_text()
         if not preset_label or preset_label not in LTX23_PRESETS:
             return f"❌ Preset inválido: '{preset_label}'"
 
@@ -954,6 +957,8 @@ def ui_etapa4_preview(tpl, personaje, model_id, fast_mode_tts):
 
 def ui_probar_entorno_ltx():
     try:
+        if globals().get("LTX_ENGINE") == "2.5":
+            return ltx25nb_diag()
         if globals().get("LTX_VERSION") == "2.3":
             return ltx23_diag()
         pp = ensure_ltx_env(force=True)
@@ -1929,6 +1934,16 @@ with gr.Blocks(css=AIQUEST_CSS, theme=gr.themes.Soft(),
     with gr.Tab("🖼️ ETAPA 1 — Imágenes A→G (Granular + Upload)"):
         gr.Markdown("### ⚙️ Parámetros")
         with gr.Row():
+            img_engine_rd = gr.Radio(label="🖼️ Motor de imagen", choices=list(IMG_ENGINE_LABELS.values()),
+                                     value=IMG_ENGINE_LABELS[globals().get("IMG_ENGINE", "h3")])
+            img_res_rd = gr.Radio(label="📐 Resolución (H3-Image)", choices=["2K", "4K"], value=globals().get("IMG_RES", "2K"))
+            img_speed_rd = gr.Radio(label="⚡ Velocidad (H3-Image)", choices=["Turbo 2 pasos", "Balanced 4 pasos", "Quality 6 pasos"],
+                                    value={2: "Turbo 2 pasos", 4: "Balanced 4 pasos", 6: "Quality 6 pasos"}[globals().get("IMG_SPEED", 2)])
+        img_engine_msg = gr.Markdown("")
+        img_engine_rd.change(img_engine_set, [img_engine_rd], [img_engine_msg])
+        img_res_rd.change(img_res_set, [img_res_rd], [img_engine_msg])
+        img_speed_rd.change(img_speed_set, [img_speed_rd], [img_engine_msg])
+        with gr.Row():
             edad     = gr.Number(label="Edad", value=28, precision=0)
             vestuario = gr.Textbox(label="Vestuario", value="vestido elegante de gala")
             planos   = gr.Radio(label="Planos lejanos", choices=[1,2,3], value=2)
@@ -2006,6 +2021,10 @@ with gr.Blocks(css=AIQUEST_CSS, theme=gr.themes.Soft(),
     # LTX-2.5
     # ────────────────────────────────────────────────────────
     with gr.Tab("⬇️ Modelos LTX (Wan2GP)"):
+        ltx_engine_rd = gr.Radio(label="🎞️ Motor LTX a usar", choices=list(LTX_ENGINE_LABELS.values()),
+                                 value=LTX_ENGINE_LABELS[globals().get("LTX_ENGINE", "2.5")])
+        ltx_engine_msg = gr.Markdown("")
+        ltx_engine_rd.change(ltx_engine_set, [ltx_engine_rd], [ltx_engine_msg])
         ltx_preset_dd = gr.Dropdown(
             label="Preset", choices=list(LTX23_PRESETS.keys()),
             value=DEFAULT_LTX23_PRESET)

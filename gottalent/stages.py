@@ -16,6 +16,8 @@ SETUP = [
     13,  # CELDA 13 motor LTX-2.5
     14,  # CELDA 14 clips LTX-2.5
     15,  # CELDA 14b LTX-2.3
+    42,  # CELDA 14c LTX-2.5 (motor de los notebooks): motor LTX por DEFECTO (2.3 sigue seleccionable)
+    43,  # CELDA 14d MiniMax H3-Image (motor de imagen por DEFECTO, 2K/4K); Qwen-Image-2.1 = 2ª opción
     16,  # CELDA 15 etapa 3 canción
     17,  # CELDA 16 pipeline diálogos
     18,  # CELDA 17 render final

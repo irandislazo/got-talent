@@ -33,3 +33,14 @@ g.tool("exportar_video"); g.tool("importar_video")
 g.tool("limpiador_qwen"); g.tool("limpieza")
 g.tool("detener_ltx"); g.tool("diagnostico"); g.tool("probar_upload"); g.tool("auditoria_timeline")
 ```
+
+## Motor de imagen (Etapa 1): MiniMax H3-Image (defecto) o Qwen-Image-2.1
+- Pestaña **🖼️ ETAPA 1** → radios «Motor de imagen», «Resolución» (**2K** defecto ≈4 MP: 1536×2720 / 2720×1536 · **4K** ≈16 MP: 3072×5472 / 5472×3072) y «Velocidad» (2/4/6 pasos).
+- H3-Image = motor del notebook AIQUEST (`h3_image_nb/engine.py`, generado de él): INT8 + tensor-parallel 2×T4, aislado en `/tmp/h3img` (Wan2GP fijado + venv + pesos ~29 GB en `/kaggle/tmp/h3_image_models`). Qwen-Image-2.1 (sd-cli) queda intacto como 2ª opción. Preselección sin UI: `IMG_ENGINE="qwen"`, `IMG_RES="4K"` antes de `run()`.
+- Se carga al 1ª imagen y se libera solo tras `H3I_IDLE_S` s (240) o al lanzar un clip LTX (las 2 T4 son de un solo motor a la vez). A 4K, si falta VRAM el motor lo avisa: baja a 2K.
+
+## Motor LTX: 2.5 (defecto) o 2.3
+- Pestaña **⬇️ Modelos LTX** → radio «Motor LTX a usar» → **⬇️ Descargar e inicializar LTX** (descarga/prepara el motor elegido; el 2.3 no se toca; **2.5 es el defecto**).
+- LTX-2.5 = motor de los notebooks AIQUEST (`ltx25_nb/engine.py`, generado de ellos): imagen→video (`generate_video`) y lipsync (`generate_avatar`), INT8 + tensor-parallel 2×T4. Vive aislado en `/tmp/ltx25nb` (Wan2GP fijado + venv + pesos ~40 GB en `/kaggle/tmp/ltx25_models`, reutiliza `/tmp/models` si ya estaban).
+- El modelo se carga una vez por tanda de clips y se libera solo tras `LTX25_IDLE_S` s (240 por defecto) sin trabajo. `gottalent.tool("detener_ltx")` también lo detiene.
+- Resoluciones nuevas en todos los selectores: **768p** y **1080p** (además de 720p/540p/480p). Preselección sin UI: `LTX_ENGINE = "2.3"` para volver al anterior antes de `run()`.
