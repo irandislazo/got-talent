@@ -19,7 +19,7 @@ IMG_SPEED = globals().get("IMG_SPEED", 2)                  # pasos H3: 2 Turbo |
 H3I_IDLE_S = float(os.environ.get("H3I_IDLE_S", "240"))
 H3I_TEXT_ENCODER = "fast"                                  # "fast" Qwen3-VL-4B destilado | "full" Qwen3-VL-32B
 
-H3I_BASE   = "/tmp/h3img"
+H3I_BASE   = "/tmp/h3img"                                  # TODO-aislado: todo lo de H3 vive aquí
 H3I_REPO   = f"{H3I_BASE}/Wan2GP"
 H3I_VENV   = f"{H3I_BASE}/venv"
 H3I_PY     = f"{H3I_VENV}/bin/python"
@@ -39,16 +39,16 @@ _H3_BIG = [(_H3_DIT, 21.07), ("minimax_h3_image/minimax_h3_image_vae_fp16.safete
             else (f"{_H3_TE}/qwen3vl-32B-MiniMax-H3-Q4_K_M.gguf", 14.58))]
 _H3_SMALL = [f"{_H3_TE}/{n}" for n in (("config.json", "tokenizer.json", "tokenizer_config.json") if H3I_TEXT_ENCODER == "fast"
              else ("config.json", "tokenizer.json", "tokenizer_config.json", "vocab.json", "preprocessor_config.json", "chat_template.json"))]
-_H3_PIP = ["comfy-kitchen==0.2.35", "transformers==4.54.0", "diffusers==0.36.0", "gguf==0.17.1", "optimum-quanto==0.2.7",
-           "accelerate>=1.1.1", "gradio==5.29.0", "huggingface_hub[hf_xet]<1.0", "hf_xet>=1.5.2", "sentencepiece", "soundfile",
-           "ffmpeg-python", "imageio", "imageio-ffmpeg", "einops", "scipy"]            # = Paso 1 del notebook
-_H3_CHECK = ("import importlib.metadata as m, torch, transformers, diffusers, accelerate, gguf, sentencepiece;"
-             "m.version('comfy-kitchen'); m.version('optimum-quanto');"
-             "from transformers import PreTrainedModel, AutoModelForCausalLM; import optimum.quanto;"       # lo que importa mmgp
-             "print(torch.__version__, transformers.__version__, diffusers.__version__, optimum.quanto.__file__)")
-_H3_DIAG = ("import importlib.util as u, importlib.metadata as m, torch, transformers;"
-            "print('torch spec', u.find_spec('torch') is not None, 'meta', m.version('torch'), 'tf', transformers.__file__);"
-            "import transformers.modeling_utils")
+_H3_TORCH = ["torch==2.11.0+cu128", "torchvision==0.26.0+cu128", "torchaudio==2.11.0+cu128"]   # el mismo stack aislado que LTX-2.3
+_H3_PINS = ["comfy-kitchen==0.2.35", "transformers==4.54.0", "diffusers==0.36.0", "gguf==0.17.1", "optimum-quanto==0.2.7",
+            "accelerate>=1.1.1", "gradio==5.29.0", "huggingface_hub[hf_xet]<1.0", "hf_xet>=1.5.2", "sentencepiece", "soundfile",
+            "ffmpeg-python", "imageio", "imageio-ffmpeg", "einops", "scipy", "numpy", "pillow", "psutil", "safetensors", "tqdm", "pyyaml", "requests"]   # = Paso 2 del notebook (+ base)
+_H3_SKIP = ("torch", "torchvision", "torchaudio", "transformers", "diffusers", "gradio", "huggingface", "optimum", "gguf", "accelerate", "comfy")
+_H3_CHECK = ("import sys, torch, torchvision, transformers, diffusers, importlib.metadata as m;"
+             "sys.path.insert(0, %r);"
+             "from transformers import PreTrainedModel, AutoModelForCausalLM; import optimum.quanto, gguf, sentencepiece, accelerate;"
+             "m.version('comfy-kitchen'); from mmgp import offload, quant_router;"                    # lo que importa el motor
+             "print(torch.__version__, torchvision.__version__, transformers.__version__, diffusers.__version__)") % H3I_REPO
 
 # Resoluciones por orientación: (ancho, alto), lados múltiplos de 32 (tamaños oficiales del modelo)
 _H3_SIZES = {"2K": {"v": (1536, 2720), "h": (2720, 1536), "s": (2048, 2048)},
@@ -75,27 +75,39 @@ def _h3_setup_repo():
         g("reset", "-q", "--hard")
 
 def _h3_setup_venv():
-    marker = os.path.join(H3I_BASE, ".deps_ok2")
+    """venv 100% aislado (SIN system-site-packages): su propio torch/torchvision cu128 coherentes, como el de LTX-2.3."""
+    marker = os.path.join(H3I_BASE, ".deps_ok3")
     if os.path.exists(marker) and os.path.exists(H3I_PY):
         return
     shutil.rmtree(H3I_VENV, ignore_errors=True)
-    _h3l("Creando entorno aislado (venv propio)...")
-    _l25_run([sys.executable, "-m", "venv", "--system-site-packages", "--without-pip", H3I_VENV], "crear venv")
+    _h3l("Creando entorno aislado (venv propio, sin paquetes del sistema)...")
+    _l25_run([sys.executable, "-m", "venv", "--without-pip", H3I_VENV], "crear venv")
     pc = [sys.executable, "-m", "pip", "--python", H3I_PY]
     if subprocess.run(pc + ["--version"], capture_output=True).returncode != 0:
         raise RuntimeError("[H3-IMG] pip no soporta --python (actualiza pip).")
-    _h3l("Instalando dependencias en el venv (solo la primera vez)...")
-    _l25_pip(pc, _H3_PIP)
-    r = subprocess.run([H3I_PY, "-c", _H3_CHECK], capture_output=True, text=True, timeout=900)
-    if r.returncode != 0:                          # el venv debe tener transformers + optimum-quanto propios y coherentes
-        _h3l("⚠️ transformers/optimum no cuadran en el venv → reinstalando ambos dentro del venv...")
-        _l25_pip(pc, ["--force-reinstall", "--no-deps", "transformers==4.54.0", "optimum-quanto==0.2.7"])
-        r = subprocess.run([H3I_PY, "-c", _H3_CHECK], capture_output=True, text=True, timeout=900)
+    _h3l("Instalando torch/torchvision cu128 en el venv (~4 GB, solo la primera vez)...")
+    _l25_pip(pc, _H3_TORCH + ["--index-url", "https://download.pytorch.org/whl/cu128", "--extra-index-url", "https://pypi.org/simple"])
+    r = subprocess.run([H3I_PY, "-c", "import torch,torchvision;print(torch.__version__,torchvision.__version__)"], capture_output=True, text=True)
+    if r.returncode != 0 or "cu128" not in r.stdout:
+        raise RuntimeError("[H3-IMG] torch del venv no importa o no es cu128:\n" + ((r.stderr or "") + (r.stdout or ""))[-800:])
+    tv, vv = r.stdout.split()
+    cfile = os.path.join(H3I_BASE, "constraints.txt")
+    open(cfile, "w").write(f"torch=={tv.split('+')[0]}\ntorchvision=={vv.split('+')[0]}\ntorchaudio==2.11.0\n")
+    _h3l(f"torch del venv: {tv} | {vv}")
+    try:                                            # requirements de ESE commit de Wan2GP (sin lo que fijamos nosotros)
+        with open(os.path.join(H3I_REPO, "requirements.txt")) as f:
+            reqs = [l.rstrip("\n") for l in f if l.strip() and not l.lstrip().startswith(("#", "-", "git+")) and not l.strip().lower().startswith(_H3_SKIP)]
+        reqs = ["onnxruntime-gpu>=1.22.0" if l.startswith("onnxruntime-gpu==") and "dev" in l else l for l in reqs]
+        rf = os.path.join(H3I_BASE, "wan2gp_requirements.txt"); open(rf, "w").write("\n".join(reqs) + "\n")
+        _h3l("Instalando dependencias de Wan2GP en el venv...")
+        _l25_pip(pc, ["-c", cfile, "-r", rf])
+    except Exception as e:                          # el notebook solo instala lo que importa la ruta H3-Image: sigue sin esto
+        _h3l(f"⚠️ requirements completos no instalables ({str(e)[-200:]}); sigo con lo mínimo del notebook.")
+    _l25_pip(pc, ["-c", cfile] + _H3_PINS)
+    r = subprocess.run([H3I_PY, "-c", _H3_CHECK], capture_output=True, text=True, timeout=900, cwd=H3I_REPO)
     if r.returncode != 0:
-        d = subprocess.run([H3I_PY, "-c", _H3_DIAG], capture_output=True, text=True, timeout=900)
-        raise RuntimeError("[H3-IMG] El venv no importa lo necesario:\n" + ((r.stderr or "") + (r.stdout or ""))[-1200:]
-                           + "\nDIAG: " + ((d.stdout or "") + (d.stderr or ""))[-1200:])
-    _h3l(f"venv OK → torch/transformers/diffusers: {r.stdout.strip()}")
+        raise RuntimeError("[H3-IMG] El venv no importa lo necesario:\n" + ((r.stderr or "") + (r.stdout or ""))[-1800:])
+    _h3l(f"venv OK → torch/torchvision/transformers/diffusers: {r.stdout.strip()}")
     open(marker, "w").write("ok")
 
 def _h3_download_models():
@@ -213,7 +225,10 @@ class _H3ImageBackend:
             except (psutil.NoSuchProcess, psutil.AccessDenied):
                 pass
         env = os.environ.copy()
-        env["PYTHONPATH"] = os.pathsep.join(x for x in env.get("PYTHONPATH", "").split(os.pathsep) if x and "ltx_hf_compat" not in x)
+        for k in ("PYTHONPATH", "PYTHONHOME", "VIRTUAL_ENV", "LD_PRELOAD"):      # nada del entorno principal ni de otros motores
+            env.pop(k, None)
+        env["PYTHONNOUSERSITE"] = "1"
+        env["PATH"] = os.path.dirname(H3I_PY) + os.pathsep + env.get("PATH", "")
         env.pop("CUDA_VISIBLE_DEVICES", None)
         env.update(H3I_WAN2GP=H3I_REPO, H3I_OUT=H3I_OUT, H3I_MODELS_DIR=H3I_MODELS, H3I_DIT_FILE=_H3_DIT,
                    H3I_EXAMPLES_DIR=os.path.join(H3I_MODELS, "examples"), H3I_TEXT_ENCODER=H3I_TEXT_ENCODER,
