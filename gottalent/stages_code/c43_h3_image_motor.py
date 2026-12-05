@@ -43,7 +43,12 @@ _H3_PIP = ["comfy-kitchen==0.2.35", "transformers==4.54.0", "diffusers==0.36.0",
            "accelerate>=1.1.1", "gradio==5.29.0", "huggingface_hub[hf_xet]<1.0", "hf_xet>=1.5.2", "sentencepiece", "soundfile",
            "ffmpeg-python", "imageio", "imageio-ffmpeg", "einops", "scipy"]            # = Paso 1 del notebook
 _H3_CHECK = ("import importlib.metadata as m, torch, transformers, diffusers, accelerate, gguf, sentencepiece;"
-             "m.version('comfy-kitchen'); m.version('optimum-quanto'); print(torch.__version__, transformers.__version__, diffusers.__version__)")
+             "m.version('comfy-kitchen'); m.version('optimum-quanto');"
+             "from transformers import PreTrainedModel, AutoModelForCausalLM; import optimum.quanto;"       # lo que importa mmgp
+             "print(torch.__version__, transformers.__version__, diffusers.__version__, optimum.quanto.__file__)")
+_H3_DIAG = ("import importlib.util as u, importlib.metadata as m, torch, transformers;"
+            "print('torch spec', u.find_spec('torch') is not None, 'meta', m.version('torch'), 'tf', transformers.__file__);"
+            "import transformers.modeling_utils")
 
 # Resoluciones por orientación: (ancho, alto), lados múltiplos de 32 (tamaños oficiales del modelo)
 _H3_SIZES = {"2K": {"v": (1536, 2720), "h": (2720, 1536), "s": (2048, 2048)},
@@ -70,7 +75,7 @@ def _h3_setup_repo():
         g("reset", "-q", "--hard")
 
 def _h3_setup_venv():
-    marker = os.path.join(H3I_BASE, ".deps_ok1")
+    marker = os.path.join(H3I_BASE, ".deps_ok2")
     if os.path.exists(marker) and os.path.exists(H3I_PY):
         return
     shutil.rmtree(H3I_VENV, ignore_errors=True)
@@ -82,8 +87,14 @@ def _h3_setup_venv():
     _h3l("Instalando dependencias en el venv (solo la primera vez)...")
     _l25_pip(pc, _H3_PIP)
     r = subprocess.run([H3I_PY, "-c", _H3_CHECK], capture_output=True, text=True, timeout=900)
+    if r.returncode != 0:                          # el venv debe tener transformers + optimum-quanto propios y coherentes
+        _h3l("⚠️ transformers/optimum no cuadran en el venv → reinstalando ambos dentro del venv...")
+        _l25_pip(pc, ["--force-reinstall", "--no-deps", "transformers==4.54.0", "optimum-quanto==0.2.7"])
+        r = subprocess.run([H3I_PY, "-c", _H3_CHECK], capture_output=True, text=True, timeout=900)
     if r.returncode != 0:
-        raise RuntimeError("[H3-IMG] El venv no importa lo necesario:\n" + ((r.stderr or "") + (r.stdout or ""))[-1500:])
+        d = subprocess.run([H3I_PY, "-c", _H3_DIAG], capture_output=True, text=True, timeout=900)
+        raise RuntimeError("[H3-IMG] El venv no importa lo necesario:\n" + ((r.stderr or "") + (r.stdout or ""))[-1200:]
+                           + "\nDIAG: " + ((d.stdout or "") + (d.stderr or ""))[-1200:])
     _h3l(f"venv OK → torch/transformers/diffusers: {r.stdout.strip()}")
     open(marker, "w").write("ok")
 
@@ -208,7 +219,7 @@ class _H3ImageBackend:
                    H3I_EXAMPLES_DIR=os.path.join(H3I_MODELS, "examples"), H3I_TEXT_ENCODER=H3I_TEXT_ENCODER,
                    PYTHONUNBUFFERED="1", PYTHONWARNINGS="ignore", TQDM_DISABLE="1", HF_HUB_ENABLE_HF_TRANSFER="0",
                    PYTORCH_CUDA_ALLOC_CONF="expandable_segments:True", TOKENIZERS_PARALLELISM="false",
-                   TF_CPP_MIN_LOG_LEVEL="3", USE_TF="0", USE_FLAX="0", GRADIO_ANALYTICS_ENABLED="False")
+                   GRADIO_ANALYTICS_ENABLED="False")
         os.makedirs(H3I_OUT, exist_ok=True)
         self._ready.clear()
         while not self._done.empty(): self._done.get_nowait()
