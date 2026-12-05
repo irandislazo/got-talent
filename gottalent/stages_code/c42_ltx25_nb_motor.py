@@ -111,27 +111,75 @@ def _l25_pip(pc, args, timeout=3600):
     if p.returncode != 0:
         raise RuntimeError("[LTX-2.5] pip falló:\n" + "\n".join(tail))
 
-_L25_CHECK = ("import importlib.metadata as m, torch, transformers, diffusers, accelerate, einops, soundfile;"
-              "m.version('comfy-kitchen'); m.version('optimum-quanto');"
-              "print(torch.__version__, transformers.__version__, diffusers.__version__)")
+_L25_TORCH = ["torch==2.11.0+cu128", "torchvision==0.26.0+cu128", "torchaudio==2.11.0+cu128"]   # stack propio y coherente (el del sistema trae torchvision descuadrado)
+_L25_BASE = ["numpy", "pillow", "psutil", "safetensors", "tqdm", "pyyaml", "requests", "sentencepiece", "gguf==0.17.1",
+             "ffmpeg-python", "imageio", "imageio-ffmpeg", "opencv-python-headless"]
+_L25_SKIP = ("torch", "torchvision", "torchaudio", "transformers", "diffusers", "gradio", "huggingface", "optimum", "gguf", "accelerate", "comfy", "kernels")
+_L25_PIPNAME = {"cv2": "opencv-python-headless", "PIL": "pillow", "yaml": "pyyaml", "skimage": "scikit-image", "sklearn": "scikit-learn",
+                "dateutil": "python-dateutil", "attr": "attrs", "google": "protobuf"}
+_L25_CHECK = ("import sys, importlib.metadata as m, torch, torchvision, transformers, diffusers, accelerate, einops, soundfile;"
+              "sys.path.insert(0, %r);"
+              "from transformers import PreTrainedModel, AutoModelForCausalLM; import optimum.quanto;"
+              "m.version('comfy-kitchen'); from mmgp import offload, quant_router;"
+              "print(torch.__version__, torchvision.__version__, transformers.__version__, diffusers.__version__)") % LTX25NB_REPO
+
+def _l25_missing(text):
+    m = re.findall(r"No module named '([A-Za-z0-9_]+)", text or "")
+    return (m[-1], _L25_PIPNAME.get(m[-1], m[-1].replace("_", "-"))) if m else (None, None)
+
+def _l25_check_heal(pc, cfile, tries=12):
+    subprocess.run(pc + ["uninstall", "-y", "kernels"], capture_output=True)      # transformers 4.54 lo importa si existe y exige hub>=1.x
+    tried, err = set(), ""
+    for _ in range(tries):
+        r = subprocess.run([LTX25NB_PY, "-c", _L25_CHECK], capture_output=True, text=True, timeout=900, cwd=LTX25NB_REPO)
+        if r.returncode == 0:
+            _l25(f"venv OK → torch/torchvision/transformers/diffusers: {r.stdout.strip()}"); return True, ""
+        err = ((r.stderr or "") + (r.stdout or ""))[-1800:]
+        mod, pkg = _l25_missing(err)
+        if not mod or mod in tried:
+            return False, err
+        tried.add(mod); _l25(f"falta el módulo '{mod}' → instalo {pkg}")
+        try: _l25_pip(pc, ["-c", cfile, pkg])
+        except Exception as e: return False, str(e)[-1800:]
+    return False, err
+
+def _l25_install_full(pc, cfile):
+    with open(os.path.join(LTX25NB_REPO, "requirements.txt")) as f:
+        reqs = [l.rstrip("\n") for l in f if l.strip() and not l.lstrip().startswith(("#", "-", "git+")) and not l.strip().lower().startswith(_L25_SKIP)]
+    reqs = ["onnxruntime-gpu>=1.22.0" if l.startswith("onnxruntime-gpu==") and "dev" in l else l for l in reqs]
+    rf = os.path.join(LTX25NB_BASE, "wan2gp_requirements.txt"); open(rf, "w").write("\n".join(reqs) + "\n")
+    _l25_pip(pc, ["-c", cfile, "-r", rf])
 
 def _l25_setup_venv():
-    """venv con acceso al torch del sistema (como en los notebooks) y SUS paquetes fijados por encima."""
-    marker = os.path.join(LTX25NB_BASE, ".deps_ok1")
+    """venv 100% aislado (SIN system-site-packages): su propio torch/torchvision cu128, como el de LTX-2.3."""
+    marker = os.path.join(LTX25NB_BASE, ".deps_ok2")
     if os.path.exists(marker) and os.path.exists(LTX25NB_PY):
         return
     shutil.rmtree(LTX25NB_VENV, ignore_errors=True)
-    _l25("Creando entorno aislado (venv propio)...")
-    _l25_run([sys.executable, "-m", "venv", "--system-site-packages", "--without-pip", LTX25NB_VENV], "crear venv")
+    _l25("Creando entorno aislado (venv propio, sin paquetes del sistema)...")
+    _l25_run([sys.executable, "-m", "venv", "--without-pip", LTX25NB_VENV], "crear venv")
     pc = [sys.executable, "-m", "pip", "--python", LTX25NB_PY]
     if subprocess.run(pc + ["--version"], capture_output=True).returncode != 0:
         raise RuntimeError("[LTX-2.5] pip no soporta --python (actualiza pip).")
-    _l25("Instalando dependencias en el venv (solo la primera vez)...")
-    _l25_pip(pc, _PIP)
-    r = subprocess.run([LTX25NB_PY, "-c", _L25_CHECK], capture_output=True, text=True, timeout=900)
-    if r.returncode != 0:
-        raise RuntimeError("[LTX-2.5] El venv no importa lo necesario:\n" + ((r.stderr or "") + (r.stdout or ""))[-1500:])
-    _l25(f"venv OK → torch/transformers/diffusers: {r.stdout.strip()}")
+    _l25("Instalando torch/torchvision cu128 en el venv (~4 GB, solo la primera vez)...")
+    _l25_pip(pc, _L25_TORCH + ["--index-url", "https://download.pytorch.org/whl/cu128", "--extra-index-url", "https://pypi.org/simple"])
+    r = subprocess.run([LTX25NB_PY, "-c", "import torch,torchvision;print(torch.__version__,torchvision.__version__)"], capture_output=True, text=True)
+    if r.returncode != 0 or "cu128" not in r.stdout:
+        raise RuntimeError("[LTX-2.5] torch del venv no importa o no es cu128:\n" + ((r.stderr or "") + (r.stdout or ""))[-800:])
+    tv, vv = r.stdout.split()
+    cfile = os.path.join(LTX25NB_BASE, "constraints.txt")
+    open(cfile, "w").write(f"torch=={tv.split('+')[0]}\ntorchvision=={vv.split('+')[0]}\ntorchaudio==2.11.0\n")
+    _l25(f"torch del venv: {tv} | {vv}")
+    _l25("Instalando dependencias del notebook en el venv (solo la primera vez)...")
+    _l25_pip(pc, ["-c", cfile] + _PIP + _L25_BASE)
+    ok, err = _l25_check_heal(pc, cfile)
+    if not ok:                                         # red de seguridad: requirements completos de Wan2GP (lento)
+        _l25("⚠️ la instalación ligera no bastó → instalo los requirements completos de Wan2GP...")
+        _l25_install_full(pc, cfile)
+        _l25_pip(pc, ["-c", cfile] + _PIP)
+        ok, err = _l25_check_heal(pc, cfile)
+    if not ok:
+        raise RuntimeError("[LTX-2.5] El venv no importa lo necesario:\n" + err)
     open(marker, "w").write("ok")
 
 def _l25_download_models():
@@ -225,7 +273,7 @@ def ltx25nb_status_text():
 def ltx25nb_diag():
     try:
         ltx25nb_prepare()
-        r = subprocess.run([LTX25NB_PY, "-c", _L25_CHECK], capture_output=True, text=True, timeout=900)
+        r = subprocess.run([LTX25NB_PY, "-c", _L25_CHECK], capture_output=True, text=True, timeout=900, cwd=LTX25NB_REPO)
         return f"✅ Entorno LTX-2.5 OK (venv aislado): {r.stdout.strip()}" if r.returncode == 0 else f"❌ {(r.stderr or '')[-1500:]}"
     except Exception as e:
         return f"❌ {e}"
@@ -271,15 +319,19 @@ class _LTX25NBBackend:
             self._done.put(json.dumps({"ok": False, "path": "", "status": f"el motor se detuvo (rc={rc})"}))
         self._ready.set()
 
-    def _start(self):
+    def _start(self, _heal=3):
         ltx25nb_prepare()
+        self._tail.clear()
         for p in psutil.process_iter(["pid", "cmdline"]):           # restos de una sesión anterior
             try:
                 if any("run_ltx25nb_worker.py" in a for a in (p.info["cmdline"] or [])): p.kill()
             except (psutil.NoSuchProcess, psutil.AccessDenied):
                 pass
         env = os.environ.copy()
-        env["PYTHONPATH"] = os.pathsep.join(x for x in env.get("PYTHONPATH", "").split(os.pathsep) if x and "ltx_hf_compat" not in x)
+        for k in ("PYTHONPATH", "PYTHONHOME", "VIRTUAL_ENV", "LD_PRELOAD"):      # nada del entorno principal ni de otros motores
+            env.pop(k, None)
+        env["PYTHONNOUSERSITE"] = "1"
+        env["PATH"] = os.path.dirname(LTX25NB_PY) + os.pathsep + env.get("PATH", "")
         env.pop("CUDA_VISIBLE_DEVICES", None)                       # las dos T4, como el notebook
         env.update(LTX25NB_WAN2GP=LTX25NB_REPO, LTX25NB_OUT=LTX25NB_OUT, LTX25_MODELS_DIR=LTX25NB_MODELS,
                    PYTHONUNBUFFERED="1", PYTHONWARNINGS="ignore", TQDM_DISABLE="1", HF_HUB_ENABLE_HF_TRANSFER="0",
@@ -298,6 +350,11 @@ class _LTX25NBBackend:
                 self.shutdown(); raise RuntimeError("[LTX-2.5] timeout cargando el modelo.")
         if not self._alive():
             tail = "\n".join(self._tail)
+            mod, pkg = _l25_missing(tail)
+            if mod and _heal > 0:                      # módulo suelto: se instala en el venv y se reintenta
+                _l25(f"falta el módulo '{mod}' → instalo {pkg} y reintento")
+                _l25_pip([sys.executable, "-m", "pip", "--python", LTX25NB_PY], ["-c", os.path.join(LTX25NB_BASE, "constraints.txt"), pkg])
+                return self._start(_heal - 1)
             raise RuntimeError(f"[LTX-2.5] El motor no arrancó:\n{tail[-2000:]}")
         _l25(f"✅ Modelo listo ({time.time() - t0:.0f}s)")
         if self._watch is None or not self._watch.is_alive():

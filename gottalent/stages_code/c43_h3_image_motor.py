@@ -60,6 +60,29 @@ def _h3l(msg):
 # ═══════════════════════════════════════════════════════════════
 # Preparación aislada: Wan2GP fijado + venv + pesos + script del worker
 # ═══════════════════════════════════════════════════════════════
+def _h3_run(cmd, what, timeout=1800, **kw):
+    r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, **kw)
+    if r.returncode != 0:
+        raise RuntimeError(f"[H3-IMG] {what} falló:\n{((r.stderr or '') + (r.stdout or ''))[-1500:]}")
+    return r
+
+def _h3_pip(pc, args, timeout=3600):
+    p = subprocess.Popen(pc + ["install", "--timeout", "120", "--retries", "5", "--no-warn-conflicts"] + args,
+                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
+    t0, last, tail = time.time(), 0.0, []
+    for l in p.stdout:
+        l = l.rstrip(); tail = (tail + [l])[-40:]
+        if l.startswith(("ERROR", "Successfully")) or (l.startswith(("Collecting", "Downloading")) and time.time() - last > 10):
+            _h3l(f"pip: {l[:140]}"); last = time.time()
+        if time.time() - t0 > timeout:
+            p.kill(); raise RuntimeError("[H3-IMG] pip: timeout\n" + "\n".join(tail))
+    p.wait()
+    if p.returncode != 0:
+        raise RuntimeError("[H3-IMG] pip falló:\n" + "\n".join(tail))
+
+_H3_NOISE = ("absl::InitializeLog", "Unable to register cu", "computation placer", "MessageFactory", "GetPrototype",
+             "Attempting to register factory", "UserWarning", "warnings.warn", "FutureWarning")
+
 def _h3_setup_repo():
     os.makedirs(H3I_REPO, exist_ok=True)
     g = lambda *a: subprocess.run(["git", "-C", H3I_REPO, *a], capture_output=True, text=True)
@@ -74,6 +97,36 @@ def _h3_setup_repo():
     else:
         g("reset", "-q", "--hard")
 
+_H3_PIPNAME = {"cv2": "opencv-python-headless", "PIL": "pillow", "yaml": "pyyaml", "skimage": "scikit-image", "sklearn": "scikit-learn",
+               "dateutil": "python-dateutil", "attr": "attrs", "google": "protobuf"}
+
+def _h3_missing(text):
+    m = re.findall(r"No module named '([A-Za-z0-9_]+)", text or "")
+    return (m[-1], _H3_PIPNAME.get(m[-1], m[-1].replace("_", "-"))) if m else (None, None)
+
+def _h3_check_heal(pc, cfile, tries=12):
+    subprocess.run(pc + ["uninstall", "-y", "kernels"], capture_output=True)      # transformers lo importa si existe y exige hub>=1.x
+    tried, err = set(), ""
+    for _ in range(tries):
+        r = subprocess.run([H3I_PY, "-c", _H3_CHECK], capture_output=True, text=True, timeout=900, cwd=H3I_REPO)
+        if r.returncode == 0:
+            _h3l(f"venv OK → torch/torchvision/transformers/diffusers: {r.stdout.strip()}"); return True, ""
+        err = ((r.stderr or "") + (r.stdout or ""))[-1800:]
+        mod, pkg = _h3_missing(err)
+        if not mod or mod in tried:
+            return False, err
+        tried.add(mod); _h3l(f"falta el módulo '{mod}' → instalo {pkg}")
+        try: _h3_pip(pc, ["-c", cfile, pkg])
+        except Exception as e: return False, str(e)[-1800:]
+    return False, err
+
+def _h3_install_full(pc, cfile):
+    with open(os.path.join(H3I_REPO, "requirements.txt")) as f:
+        reqs = [l.rstrip("\n") for l in f if l.strip() and not l.lstrip().startswith(("#", "-", "git+")) and not l.strip().lower().startswith(_H3_SKIP)]
+    reqs = ["onnxruntime-gpu>=1.22.0" if l.startswith("onnxruntime-gpu==") and "dev" in l else l for l in reqs]
+    rf = os.path.join(H3I_BASE, "wan2gp_requirements.txt"); open(rf, "w").write("\n".join(reqs) + "\n")
+    _h3_pip(pc, ["-c", cfile, "-r", rf])
+
 def _h3_setup_venv():
     """venv 100% aislado (SIN system-site-packages): su propio torch/torchvision cu128 coherentes, como el de LTX-2.3."""
     marker, marker3 = os.path.join(H3I_BASE, ".deps_ok4"), os.path.join(H3I_BASE, ".deps_ok3")
@@ -87,12 +140,12 @@ def _h3_setup_venv():
         _h3l("⚠️ el venv sigue sin importar bien → lo rehago desde cero.")
     shutil.rmtree(H3I_VENV, ignore_errors=True)
     _h3l("Creando entorno aislado (venv propio, sin paquetes del sistema)...")
-    _l25_run([sys.executable, "-m", "venv", "--without-pip", H3I_VENV], "crear venv")
+    _h3_run([sys.executable, "-m", "venv", "--without-pip", H3I_VENV], "crear venv")
     pc = [sys.executable, "-m", "pip", "--python", H3I_PY]
     if subprocess.run(pc + ["--version"], capture_output=True).returncode != 0:
         raise RuntimeError("[H3-IMG] pip no soporta --python (actualiza pip).")
     _h3l("Instalando torch/torchvision cu128 en el venv (~4 GB, solo la primera vez)...")
-    _l25_pip(pc, _H3_TORCH + ["--index-url", "https://download.pytorch.org/whl/cu128", "--extra-index-url", "https://pypi.org/simple"])
+    _h3_pip(pc, _H3_TORCH + ["--index-url", "https://download.pytorch.org/whl/cu128", "--extra-index-url", "https://pypi.org/simple"])
     r = subprocess.run([H3I_PY, "-c", "import torch,torchvision;print(torch.__version__,torchvision.__version__)"], capture_output=True, text=True)
     if r.returncode != 0 or "cu128" not in r.stdout:
         raise RuntimeError("[H3-IMG] torch del venv no importa o no es cu128:\n" + ((r.stderr or "") + (r.stdout or ""))[-800:])
@@ -100,21 +153,16 @@ def _h3_setup_venv():
     cfile = os.path.join(H3I_BASE, "constraints.txt")
     open(cfile, "w").write(f"torch=={tv.split('+')[0]}\ntorchvision=={vv.split('+')[0]}\ntorchaudio==2.11.0\n")
     _h3l(f"torch del venv: {tv} | {vv}")
-    try:                                            # requirements de ESE commit de Wan2GP (sin lo que fijamos nosotros)
-        with open(os.path.join(H3I_REPO, "requirements.txt")) as f:
-            reqs = [l.rstrip("\n") for l in f if l.strip() and not l.lstrip().startswith(("#", "-", "git+")) and not l.strip().lower().startswith(_H3_SKIP)]
-        reqs = ["onnxruntime-gpu>=1.22.0" if l.startswith("onnxruntime-gpu==") and "dev" in l else l for l in reqs]
-        rf = os.path.join(H3I_BASE, "wan2gp_requirements.txt"); open(rf, "w").write("\n".join(reqs) + "\n")
-        _h3l("Instalando dependencias de Wan2GP en el venv...")
-        _l25_pip(pc, ["-c", cfile, "-r", rf])
-    except Exception as e:                          # el notebook solo instala lo que importa la ruta H3-Image: sigue sin esto
-        _h3l(f"⚠️ requirements completos no instalables ({str(e)[-200:]}); sigo con lo mínimo del notebook.")
-    _l25_pip(pc, ["-c", cfile] + _H3_PINS)
-    subprocess.run(pc + ["uninstall", "-y", "kernels"], capture_output=True)      # transformers lo importa si existe y exige hub>=1.x
-    r = subprocess.run([H3I_PY, "-c", _H3_CHECK], capture_output=True, text=True, timeout=900, cwd=H3I_REPO)
-    if r.returncode != 0:
-        raise RuntimeError("[H3-IMG] El venv no importa lo necesario:\n" + ((r.stderr or "") + (r.stdout or ""))[-1800:])
-    _h3l(f"venv OK → torch/torchvision/transformers/diffusers: {r.stdout.strip()}")
+    _h3l("Instalando solo lo que importa H3-Image (como el notebook)...")
+    _h3_pip(pc, ["-c", cfile] + _H3_PINS)
+    ok, err = _h3_check_heal(pc, cfile)               # instala al vuelo cualquier módulo suelto que falte
+    if not ok:                                         # red de seguridad: requirements completos de Wan2GP (lento, pero probado)
+        _h3l("⚠️ la instalación ligera no bastó → instalo los requirements completos de Wan2GP (más lento)...")
+        _h3_install_full(pc, cfile)
+        _h3_pip(pc, ["-c", cfile] + _H3_PINS)          # reimpone nuestras versiones por encima
+        ok, err = _h3_check_heal(pc, cfile)
+    if not ok:
+        raise RuntimeError("[H3-IMG] El venv no importa lo necesario:\n" + err)
     open(marker, "w").write("ok")
 
 def _h3_download_models():
@@ -215,15 +263,16 @@ class _H3ImageBackend:
                         log(f"[H3-IMG] {txt}"); last_txt = txt
                 elif l.startswith("AIQ|DONE|"):
                     self._done.put(l.split("|", 2)[2])
-                elif not any(n in l for n in _L25_NOISE):
+                elif not any(n in l for n in _H3_NOISE):
                     self._tail.append(l); log(f"  {l}")
         rc = proc.wait()
         if proc is self._proc:
             self._done.put(json.dumps({"ok": False, "path": "", "status": f"el motor se detuvo (rc={rc})"}))
         self._ready.set()
 
-    def _start(self):
+    def _start(self, _heal=3):
         h3img_prepare()
+        self._tail.clear()
         try: _LTX25NB.shutdown()                                     # las 2 T4 son de un solo motor a la vez
         except Exception: pass
         for p in psutil.process_iter(["pid", "cmdline"]):
@@ -255,7 +304,13 @@ class _H3ImageBackend:
             if time.time() - t0 > 1800:
                 self.shutdown(); raise RuntimeError("[H3-IMG] timeout cargando el modelo.")
         if not self._alive():
-            raise RuntimeError(f"[H3-IMG] El motor no arrancó:\n{chr(10).join(self._tail)[-2000:]}")
+            tail = chr(10).join(self._tail)
+            mod, pkg = _h3_missing(tail)
+            if mod and _heal > 0:                      # módulo suelto: se instala en el venv de H3 y se reintenta
+                _h3l(f"falta el módulo '{mod}' → instalo {pkg} y reintento")
+                _h3_pip([sys.executable, "-m", "pip", "--python", H3I_PY], ["-c", os.path.join(H3I_BASE, "constraints.txt"), pkg])
+                return self._start(_heal - 1)
+            raise RuntimeError(f"[H3-IMG] El motor no arrancó:\n{tail[-2000:]}")
         _h3l(f"✅ Modelo listo ({time.time() - t0:.0f}s)")
         if self._watch is None or not self._watch.is_alive():
             self._watch = threading.Thread(target=self._idle_loop, daemon=True); self._watch.start()
