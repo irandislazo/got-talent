@@ -43,7 +43,7 @@ _H3_TORCH = ["torch==2.11.0+cu128", "torchvision==0.26.0+cu128", "torchaudio==2.
 _H3_PINS = ["comfy-kitchen==0.2.35", "transformers==4.54.0", "diffusers==0.36.0", "gguf==0.17.1", "optimum-quanto==0.2.7",
             "accelerate>=1.1.1", "gradio==5.29.0", "huggingface_hub[hf_xet]<1.0", "hf_xet>=1.5.2", "sentencepiece", "soundfile",
             "ffmpeg-python", "imageio", "imageio-ffmpeg", "einops", "scipy", "numpy", "pillow", "psutil", "safetensors", "tqdm", "pyyaml", "requests"]   # = Paso 2 del notebook (+ base)
-_H3_SKIP = ("torch", "torchvision", "torchaudio", "transformers", "diffusers", "gradio", "huggingface", "optimum", "gguf", "accelerate", "comfy")
+_H3_SKIP = ("torch", "torchvision", "torchaudio", "transformers", "diffusers", "gradio", "huggingface", "optimum", "gguf", "accelerate", "comfy", "kernels")   # kernels (>=hub 1.x) rompe transformers 4.54; el notebook no lo instala
 _H3_CHECK = ("import sys, torch, torchvision, transformers, diffusers, importlib.metadata as m;"
              "sys.path.insert(0, %r);"
              "from transformers import PreTrainedModel, AutoModelForCausalLM; import optimum.quanto, gguf, sentencepiece, accelerate;"
@@ -76,9 +76,15 @@ def _h3_setup_repo():
 
 def _h3_setup_venv():
     """venv 100% aislado (SIN system-site-packages): su propio torch/torchvision cu128 coherentes, como el de LTX-2.3."""
-    marker = os.path.join(H3I_BASE, ".deps_ok3")
+    marker, marker3 = os.path.join(H3I_BASE, ".deps_ok4"), os.path.join(H3I_BASE, ".deps_ok3")
     if os.path.exists(marker) and os.path.exists(H3I_PY):
         return
+    if os.path.exists(marker3) and os.path.exists(H3I_PY):          # venv ya creado: solo quitar `kernels` y revalidar (sin reinstalar torch)
+        subprocess.run([sys.executable, "-m", "pip", "--python", H3I_PY, "uninstall", "-y", "kernels"], capture_output=True)
+        r = subprocess.run([H3I_PY, "-c", _H3_CHECK], capture_output=True, text=True, timeout=900, cwd=H3I_REPO)
+        if r.returncode == 0:
+            _h3l(f"venv OK → {r.stdout.strip()}"); open(marker, "w").write("ok"); return
+        _h3l("⚠️ el venv sigue sin importar bien → lo rehago desde cero.")
     shutil.rmtree(H3I_VENV, ignore_errors=True)
     _h3l("Creando entorno aislado (venv propio, sin paquetes del sistema)...")
     _l25_run([sys.executable, "-m", "venv", "--without-pip", H3I_VENV], "crear venv")
@@ -104,6 +110,7 @@ def _h3_setup_venv():
     except Exception as e:                          # el notebook solo instala lo que importa la ruta H3-Image: sigue sin esto
         _h3l(f"⚠️ requirements completos no instalables ({str(e)[-200:]}); sigo con lo mínimo del notebook.")
     _l25_pip(pc, ["-c", cfile] + _H3_PINS)
+    subprocess.run(pc + ["uninstall", "-y", "kernels"], capture_output=True)      # transformers lo importa si existe y exige hub>=1.x
     r = subprocess.run([H3I_PY, "-c", _H3_CHECK], capture_output=True, text=True, timeout=900, cwd=H3I_REPO)
     if r.returncode != 0:
         raise RuntimeError("[H3-IMG] El venv no importa lo necesario:\n" + ((r.stderr or "") + (r.stdout or ""))[-1800:])
