@@ -1717,6 +1717,9 @@ def report(fraction, text):  # noqa: F811
 
 
 def _run_job(job):
+    global OUTPUT_DIR
+    if job.get("out_dir"):                                 # Got Talent: el PNG se escribe DIRECTO en la carpeta del proyecto (persistente)
+        OUTPUT_DIR = job["out_dir"]; os.makedirs(OUTPUT_DIR, exist_ok=True)
     width, height = int(job["width"]), int(job["height"])
     SIZES["__job"] = (width, height)                      # tamaño exacto pedido por Got Talent
     refs = [p for p in (job.get("refs") or []) if p and os.path.exists(p)][:MAX_IMAGES]

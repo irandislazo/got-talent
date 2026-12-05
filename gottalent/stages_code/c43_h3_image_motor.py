@@ -287,6 +287,8 @@ class _H3ImageBackend:
             env.pop(k, None)
         env["PYTHONNOUSERSITE"] = "1"
         env["TMPDIR"] = _pip_env(H3I_BASE)["TMPDIR"]
+        for _k, _d in (("TRITON_CACHE_DIR", "triton"), ("TORCHINDUCTOR_CACHE_DIR", "inductor"), ("XDG_CACHE_HOME", "cache")):
+            os.makedirs(f"{H3I_BASE}/{_d}", exist_ok=True); env[_k] = f"{H3I_BASE}/{_d}"       # /root puede estar en solo lectura
         env["PATH"] = os.path.dirname(H3I_PY) + os.pathsep + env.get("PATH", "")
         env.pop("CUDA_VISIBLE_DEVICES", None)
         env.update(H3I_WAN2GP=H3I_REPO, H3I_OUT=H3I_OUT, H3I_MODELS_DIR=H3I_MODELS, H3I_DIT_FILE=_H3_DIT,
@@ -352,7 +354,8 @@ class _H3ImageBackend:
                 t0 = time.time()
                 while not self._done.empty(): self._done.get_nowait()
                 self._send({"op": "job", "prompt": prompt, "refs": list(refs or []), "width": int(width), "height": int(height),
-                            "speed_steps": int(speed_steps), "seed": int(seed)})
+                            "speed_steps": int(speed_steps), "seed": int(seed),
+                            "out_dir": os.path.dirname(os.path.abspath(out_png))})
                 try:
                     res = json.loads(self._done.get(timeout=3600))
                 except queue.Empty:

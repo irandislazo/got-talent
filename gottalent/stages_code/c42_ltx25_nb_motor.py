@@ -358,6 +358,8 @@ class _LTX25NBBackend:
             env.pop(k, None)
         env["PYTHONNOUSERSITE"] = "1"
         env["TMPDIR"] = _pip_env(LTX25NB_BASE)["TMPDIR"]
+        for _k, _d in (("TRITON_CACHE_DIR", "triton"), ("TORCHINDUCTOR_CACHE_DIR", "inductor"), ("XDG_CACHE_HOME", "cache")):
+            os.makedirs(f"{LTX25NB_BASE}/{_d}", exist_ok=True); env[_k] = f"{LTX25NB_BASE}/{_d}"       # /root puede estar en solo lectura
         env["PATH"] = os.path.dirname(LTX25NB_PY) + os.pathsep + env.get("PATH", "")
         env.pop("CUDA_VISIBLE_DEVICES", None)                       # las dos T4, como el notebook
         env.update(LTX25NB_WAN2GP=LTX25NB_REPO, LTX25NB_OUT=LTX25NB_OUT, LTX25_MODELS_DIR=LTX25NB_MODELS,
