@@ -35,7 +35,7 @@ def ltx_resolve(kind, image_path, default=None):
     res, asp = LTX_UI_CFG.get(kind + "_res"), LTX_UI_CFG.get(kind + "_aspect")
     if not res or res == LTX_RES_DEFAULT:
         return default
-    base = {"1080p": 1088, "720p": 704, "540p": 544, "480p": 480}.get(res, 704)
+    base = {"1080p": 1088, "768p": 768, "720p": 704, "540p": 544, "480p": 480}.get(res, 704)
     ratios = {"16:9 Landscape": 16/9, "4:3 Standard": 4/3, "1:1 Square": 1.0, "3:4 Portrait": 3/4, "9:16 Portrait": 9/16}
     ratio = None
     if asp == LTX_AUTO_ASPECT and image_path and os.path.exists(image_path):

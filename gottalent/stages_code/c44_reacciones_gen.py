@@ -161,9 +161,9 @@ def build_reacciones_gen_ui(tpl_dd, tick_e3=None):
         gr.Markdown("Genera clips 5 s por juez; se guardan en la plantilla igual que los subidos y el timeline los usa sin cambios. "
                     "Cada tanda **reemplaza** los clips «gen_» anteriores de ese juez/tipo (los que subiste no se tocan).")
         with gr.Row():
-            d_res = gr.Dropdown(label="📐 Resolución reacciones", choices=LTX_RES_CHOICES, value=LTX_UI_CFG["far_res"])
+            d_res = gr.Dropdown(label="📐 Resolución reacciones", choices=list(LTX_RES_CHOICES) + [r for r in ("768p", "1080p") if r not in LTX_RES_CHOICES], value=LTX_UI_CFG["far_res"])
             d_asp = gr.Dropdown(label="📏 Aspect ratio (reacciones)", choices=LTX_ASPECT_CHOICES, value=LTX_UI_CFG["far_aspect"],
-                                info="Auto sigue la imagen de referencia. Solo aplica si eliges 720p/540p/480p.")
+                                info="Auto sigue la imagen de referencia. Solo aplica si eliges 1080p/768p/720p/540p/480p.")
             d_dur = gr.Dropdown(label="⏱️ Duración de cada reacción", choices=["2s", "3s", "5s"], value=f"{int(LTX_UI_CFG['far_dur'])}s")
         _RG_CFG.update(res=d_res.value, aspect=d_asp.value, dur=d_dur.value)
         d_res.change(lambda v: _RG_CFG.update(res=v), [d_res], [])
