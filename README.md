@@ -44,3 +44,9 @@ g.tool("detener_ltx"); g.tool("diagnostico"); g.tool("probar_upload"); g.tool("a
 - LTX-2.5 = motor de los notebooks AIQUEST (`ltx25_nb/engine.py`, generado de ellos): imagen→video (`generate_video`) y lipsync (`generate_avatar`), INT8 + tensor-parallel 2×T4. Vive aislado en `/tmp/ltx25nb` (Wan2GP fijado + venv + pesos ~40 GB en `/kaggle/tmp/ltx25_models`, reutiliza `/tmp/models` si ya estaban).
 - El modelo se carga una vez por tanda de clips y se libera solo tras `LTX25_IDLE_S` s (240 por defecto) sin trabajo. `gottalent.tool("detener_ltx")` también lo detiene.
 - Resoluciones nuevas en todos los selectores: **768p** y **1080p** (además de 720p/540p/480p). Preselección sin UI: `LTX_ENGINE = "2.3"` para volver al anterior antes de `run()`.
+
+## Etapa 1 con H3-Image (A maestra, sin B)
+- **B no se genera**: A es la imagen maestra (plano cercano + cuerpo completo en la misma imagen) y es la referencia de identidad de C/E/F/G y D.
+- **D** = `[A, plantilla_closeup.png]` con el mismo prompt que C/E/F/G. Sube `plano_closeup.png` en *Assets de Plantilla* (se guarda junto a `plantilla_plano_cercano.png`). Sin ese archivo, D usa el método anterior (desde C).
+- **Prompt de A editable** (acordeón en Etapa 1, casilla «Usar mi prompt de A»; botón para cargar el automático). Qwen conserva A→B intacto.
+- **Galería en Etapa 1**: aparece al abrir la UI; toca una imagen y pulsa «Regenerar seleccionada».

@@ -121,6 +121,10 @@ def shlex_quote(s: str) -> str:
     import shlex
     return shlex.quote(str(s))
 
+def e1_usa_h3() -> bool:
+    """H3-Image: A es la imagen maestra (cerca + cuerpo completo) → no se genera B. Qwen conserva A→B intacto."""
+    return str(globals().get("IMG_ENGINE", "h3")) == "h3"
+
 def etapa1_generar_imagenes(
     vp: VideoProject,
     plantilla_slug: str,
@@ -136,6 +140,7 @@ def etapa1_generar_imagenes(
     steps_edit=30,
     cfg=2.0,
     seed: int = -1,
+    prompt_A_custom: str = "",
 ) -> Dict[str, str]:
     """
     Genera A,B,C,D y E/F/G opcionales.
@@ -153,7 +158,8 @@ def etapa1_generar_imagenes(
     os.makedirs(img_dir, exist_ok=True)
 
     # Prompts (editables: guardamos en prompts.json)
-    p1 = render_prompt_1(personaje_key, edad, vestuario)
+    _h3 = e1_usa_h3()
+    p1 = (prompt_A_custom or "").strip() or render_prompt_1(personaje_key, edad, vestuario)
     p2 = PROMPT_2_CUERPO_COMPLETO
     p3 = render_prompt_3(personaje_key, personaje_plantilla_key)
     p4 = PROMPT_4_CLOSEUP
@@ -195,13 +201,20 @@ def etapa1_generar_imagenes(
         "G": os.path.join(img_dir, "concursante_plano_lejano_3.png"),
     }
 
+    ref_id = paths["A"] if _h3 else paths["B"]   # imagen de identidad para C/E/F/G
+    if _h3:
+        paths.pop("B")
+
     # [PASO 1] A (text2img)
     log("[ETAPA 1] PASO 1/7: Generando A (text2img)...")
     sd.generate_text2img(p1, paths["A"], W_9_16, H_9_16, steps_A, cfg, seed=seed)
 
     # [PASO 2] B (edit desde A)
-    log("[ETAPA 1] PASO 2/7: Generando B (edit desde A)...")
-    sd.edit_with_refs(p2, refs=[paths["A"]], out_png=paths["B"], w=W_9_16, h=H_9_16, steps=steps_edit, cfg=cfg, seed=seed)
+    if _h3:
+        log("[ETAPA 1] PASO 2/7: B omitida (H3: A es la imagen maestra).")
+    else:
+        log("[ETAPA 1] PASO 2/7: Generando B (edit desde A)...")
+        sd.edit_with_refs(p2, refs=[paths["A"]], out_png=paths["B"], w=W_9_16, h=H_9_16, steps=steps_edit, cfg=cfg, seed=seed)
 
     # Plantilla plano cercano
     tpl_close = os.path.join(base, PLANTILLA_SUBDIRS["escenario_cercano"], "plantilla_plano_cercano.png")
@@ -210,11 +223,16 @@ def etapa1_generar_imagenes(
 
     # [PASO 3] C (edit: refs=[B, plantilla_cercano])
     log("[ETAPA 1] PASO 3/7: Generando C (edit plantilla plano cercano)...")
-    sd.edit_with_refs(p3, refs=[paths["B"], tpl_close], out_png=paths["C"], w=W_16_9, h=H_16_9, steps=steps_edit, cfg=cfg, seed=seed)
+    sd.edit_with_refs(p3, refs=[ref_id, tpl_close], out_png=paths["C"], w=W_16_9, h=H_16_9, steps=steps_edit, cfg=cfg, seed=seed)
 
     # [PASO 4] D (close-up desde C)
     log("[ETAPA 1] PASO 4/7: Generando D (close-up desde C)...")
-    sd.edit_with_refs(p4, refs=[paths["C"]], out_png=paths["D"], w=W_16_9, h=H_16_9, steps=steps_edit, cfg=cfg, seed=seed)
+    tpl_d = os.path.join(base, PLANTILLA_SUBDIRS["escenario_cercano"], PLANTILLA_CLOSEUP_FILE)
+    if _h3 and os.path.exists(tpl_d):
+        sd.edit_with_refs(p3, refs=[ref_id, tpl_d], out_png=paths["D"], w=W_16_9, h=H_16_9, steps=steps_edit, cfg=cfg, seed=seed)
+    else:
+        if _h3: log(f"[ETAPA 1] ⚠ Falta {PLANTILLA_CLOSEUP_FILE} en la plantilla: D se genera con el método anterior (desde C).")
+        sd.edit_with_refs(p4, refs=[paths["C"]], out_png=paths["D"], w=W_16_9, h=H_16_9, steps=steps_edit, cfg=cfg, seed=seed)
 
     # [PASO 5-7] E/F/G opcionales (hasta planos_lejanos_a_usar)
     for i, key in enumerate(["E","F","G"], start=1):
@@ -224,7 +242,7 @@ def etapa1_generar_imagenes(
         if not os.path.exists(tpl_far):
             raise RuntimeError(f"Falta {os.path.basename(tpl_far)} en {tpl_far}")
         log(f"[ETAPA 1] PASO {4+i}/7: Generando {key} (edit plantilla plano lejano #{i})...")
-        sd.edit_with_refs(p3, refs=[paths["B"], tpl_far], out_png=paths[key], w=W_16_9, h=H_16_9, steps=steps_edit, cfg=cfg, seed=seed)
+        sd.edit_with_refs(p3, refs=[ref_id, tpl_far], out_png=paths[key], w=W_16_9, h=H_16_9, steps=steps_edit, cfg=cfg, seed=seed)
 
     # Estado + persistencia
     for k,v in paths.items():

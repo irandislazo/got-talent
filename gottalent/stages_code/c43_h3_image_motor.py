@@ -393,9 +393,20 @@ def _h3_edit_prompt(prompt, n_refs):
     t = re.sub(r"(?i)\b(?:de |en )?(?:la |el )?(?:imagen|foto)\s*([1-4])\b", lambda m: m.group(0)[:m.start(1) - m.start(0)].rstrip("0123456789 ")
                .replace("imagen", "").replace("foto", "").rstrip() + f" <Picture {m.group(1)}>", prompt)
     if n_refs == 1:
-        return ("Edit <Picture 1> (it is the source image; do not create a new image). " + t.strip() + " "
-                "Everything not mentioned stays EXACTLY the same as <Picture 1>: the same person with identical face, hair, skin tone and body, "
-                "the same outfit and shoes, the microphone in the right hand, the same background, lighting and photographic style. Photorealistic.")
+        # H3 usa la foto como REFERENCIA y compone lo que el prompt describe: hay que describir el encuadre NUEVO (un "todo igual" produce una copia).
+        low = prompt.lower()
+        same = ("The exact same person as in <Picture 1>: identical face, hair, skin tone, age, outfit, shoes and the microphone in the right hand. ")
+        if "cuerpo" in low or "zapatos" in low:
+            shot = ("A NEW wide full-body photograph, vertical 9:16: the camera is pulled far back so the WHOLE body is visible from the top of the head "
+                    "down to the shoes, standing, feet and shoes fully in frame, the head much smaller in the frame than in <Picture 1>. "
+                    "Same background style and lighting as <Picture 1>. ")
+        elif "cercano" in low or "closeup" in low or "close-up" in low:
+            shot = ("A NEW much closer close-up photograph: the camera moves much nearer so the face and shoulders fill most of the frame, "
+                    "with more skin and eye detail than in <Picture 1>. Same scene, lighting and background style as <Picture 1>, with natural depth of field. ")
+        else:
+            shot = "A NEW photograph with the framing described below. "
+        return (same + shot + "Requested shot: " + t.strip() + " It must NOT be a copy of <Picture 1>: the framing is clearly different. "
+                "Photorealistic, highly detailed.")
     return ("<Picture 1> is the person/subject to keep and <Picture 2> is the scene to edit. " + t.strip() + " "
             "The person keeps the identical face, hair, skin tone, body and outfit of <Picture 1>. "
             "The rest of <Picture 2> (stage, signs, lights, audience, camera angle) stays EXACTLY the same. Photorealistic.")

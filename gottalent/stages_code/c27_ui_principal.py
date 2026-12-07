@@ -95,6 +95,18 @@ def _etapa1_common_params():
     }
 
 
+E1_A_PROMPT = {"on": False, "text": ""}   # prompt de A editable (2ª opción; el método automático sigue siendo el defecto)
+
+def _e1_prompt_a_custom():
+    return E1_A_PROMPT["text"].strip() if E1_A_PROMPT["on"] else ""
+
+def e1_prompt_a_set(on, text):
+    E1_A_PROMPT["on"], E1_A_PROMPT["text"] = bool(on), str(text or "")
+    return "✏️ Se usará TU prompt de A." if (E1_A_PROMPT["on"] and E1_A_PROMPT["text"].strip()) else "🤖 Prompt automático de A."
+
+def e1_prompt_a_cargar(personaje, edad, vestuario):
+    return render_prompt_1(personaje, int(edad), str(vestuario))
+
 def ui_etapa1_paso(key, upload_file, personaje, p_reemplazar, edad, vestuario, planos):
     """
     Genera UNA sola imagen de Etapa 1, o usa la subida manualmente.
@@ -140,19 +152,23 @@ def ui_etapa1_paso(key, upload_file, personaje, p_reemplazar, edad, vestuario, p
         W_16_9, H_16_9 = 1376, 768
 
         if key == "A":
-            p1 = render_prompt_1(personaje, int(edad), str(vestuario))
+            p1 = _e1_prompt_a_custom() or render_prompt_1(personaje, int(edad), str(vestuario))
+            vp.prompts.setdefault("etapa1", {})["prompt_1"] = p1
             sd.generate_text2img(p1, out_path, W_9_16, H_9_16, cp["steps_A"], cp["cfg"], seed=cp["seed"])
 
         elif key == "B":
+            if e1_usa_h3():
+                return "ℹ️ B no se usa con H3-Image: A es la imagen maestra (cerca + cuerpo completo).", None
             ref_a = os.path.join(img_dir, fname_map["A"])
             if not os.path.exists(ref_a):
                 return "❌ Necesitas la imagen A primero.", None
             sd.edit_with_refs(PROMPT_2_CUERPO_COMPLETO, [ref_a], out_path, W_9_16, H_9_16, cp["steps_edit"], cp["cfg"], seed=cp["seed"])
 
         elif key in ("C", "E", "F", "G"):
-            ref_b = os.path.join(img_dir, fname_map["B"])
+            _idk = "A" if e1_usa_h3() else "B"
+            ref_b = os.path.join(img_dir, fname_map[_idk])
             if not os.path.exists(ref_b):
-                return "❌ Necesitas la imagen B primero.", None
+                return f"❌ Necesitas la imagen {_idk} primero.", None
             if key == "C":
                 tpl_img = os.path.join(cargar_plantilla(tpl)["_base_dir"], PLANTILLA_SUBDIRS["escenario_cercano"], "plantilla_plano_cercano.png")
             else:
@@ -164,9 +180,18 @@ def ui_etapa1_paso(key, upload_file, personaje, p_reemplazar, edad, vestuario, p
             sd.edit_with_refs(p3, [ref_b, tpl_img], out_path, W_16_9, H_16_9, cp["steps_edit"], cp["cfg"], seed=cp["seed"])
 
         elif key == "D":
+            tpl_d = os.path.join(cargar_plantilla(tpl)["_base_dir"], PLANTILLA_SUBDIRS["escenario_cercano"], PLANTILLA_CLOSEUP_FILE)
+            ref_a = os.path.join(img_dir, fname_map["A"])
+            if e1_usa_h3() and os.path.exists(tpl_d):
+                if not os.path.exists(ref_a):
+                    return "❌ Necesitas la imagen A primero.", None
+                sd.edit_with_refs(render_prompt_3(personaje, p_reemplazar), [ref_a, tpl_d], out_path, W_16_9, H_16_9, cp["steps_edit"], cp["cfg"], seed=cp["seed"])
+                vp.estado.setdefault("aprobados", {})[f"etapa1_{key}"] = os.path.exists(out_path)
+                vp.save()
+                return f"✅ Imagen {key} generada.", out_path
             ref_c = os.path.join(img_dir, fname_map["C"])
             if not os.path.exists(ref_c):
-                return "❌ Necesitas la imagen C primero.", None
+                return "❌ Necesitas la imagen C primero (o sube plantilla_closeup.png en Assets de Plantilla para usar H3 con A).", None
             sd.edit_with_refs(PROMPT_4_CLOSEUP, [ref_c], out_path, W_16_9, H_16_9, cp["steps_edit"], cp["cfg"], seed=cp["seed"])
 
         vp.estado.setdefault("aprobados", {})[f"etapa1_{key}"] = os.path.exists(out_path)
@@ -178,7 +203,9 @@ def ui_etapa1_paso(key, upload_file, personaje, p_reemplazar, edad, vestuario, p
         return f"❌ Error {key}: {e}", None
 
 def ui_etapa1_continuar_desde(start_key, personaje, p_reemplazar, edad, vestuario, planos):
-    keys_order = ["A", "B", "C", "D", "E", "F", "G"]
+    if start_key == "B" and e1_usa_h3():
+        start_key = "C"
+    keys_order = [k for k in ["A", "B", "C", "D", "E", "F", "G"] if not (k == "B" and e1_usa_h3())]
     try:
         idx_start = keys_order.index(start_key)
     except ValueError:
@@ -222,6 +249,7 @@ def ui_etapa1_todo(personaje, p_reemplazar, edad, vestuario, planos,
             diffusion_quant=dq, encoder_quant=eq, mmproj_quant=mq,
             steps_A=int(stA), steps_edit=int(stE),
             cfg=float(cfg_v), seed=int(seed_v),
+            prompt_A_custom=_e1_prompt_a_custom(),
         )
         gallery = [paths[k] for k in ["A","B","C","D","E","F","G"]
                    if k in paths and os.path.exists(paths[k])]
@@ -451,7 +479,7 @@ def ui_subir_assets_juez_independiente(tpl_slug, j1_img, j1_audios, j2_img, j2_a
                                         j3_img, j3_audios, j4_img, j4_audios,
                                         esc_cercano, escs_lejanos, reac1, reac2,
                                         lv_j1_a, lv_j1_g, lv_j1_d, lv_j2_a, lv_j2_g, lv_j2_d,
-                                        lv_j3_a, lv_j3_g, lv_j3_d, lv_j4_a, lv_j4_g, lv_j4_d):
+                                        lv_j3_a, lv_j3_g, lv_j3_d, lv_j4_a, lv_j4_g, lv_j4_d, esc_closeup=None):
     if not tpl_slug:
         return "❌ Selecciona plantilla."
     try:
@@ -510,6 +538,11 @@ def ui_subir_assets_juez_independiente(tpl_slug, j1_img, j1_audios, j2_img, j2_a
             if src and os.path.exists(src):
                 shutil.copyfile(src, os.path.join(cdir, "plantilla_plano_cercano.png"))
                 resultados.append("Escenario cercano ✅")
+        if esc_closeup:
+            src = esc_closeup if isinstance(esc_closeup, str) else esc_closeup.name
+            if src and os.path.exists(src):
+                shutil.copyfile(src, os.path.join(cdir, PLANTILLA_CLOSEUP_FILE))
+                resultados.append("Plantilla close-up (D) ✅")
         fdir = os.path.join(base, PLANTILLA_SUBDIRS["escenario_lejano"])
         os.makedirs(fdir, exist_ok=True)
         if escs_lejanos:
@@ -631,7 +664,8 @@ def ui_regenerar_imagen(tpl, personaje, p_reemplazar, img_key, seed_v):
             mmproj_quant=params.get("mmproj_quant","Q8_0"),
             steps_A=int(params.get("steps_A",18)),
             steps_edit=int(params.get("steps_edit",18)),
-            cfg=float(params.get("cfg",6.0)), seed=int(seed_v))
+            cfg=float(params.get("cfg",6.0)), seed=int(seed_v),
+            prompt_A_custom=_e1_prompt_a_custom())
         out = paths.get(img_key)
         return f"✅ {img_key} regenerada.", out if out and os.path.exists(out) else None
     except Exception as e:
@@ -851,7 +885,8 @@ def _progress_text(vp_dir):
     except Exception as e: return f"Error: {e}"
     imgs = _gallery_images(vp_dir)
     labels = [x[1] for x in imgs]
-    missing = [k for k in ["A","B","C","D","E","F","G"] if k not in labels]
+    _h3p = e1_usa_h3()
+    missing = [k for k in ["A","B","C","D","E","F","G"] if k not in labels and not (_h3p and k == "B")]
     e2 = vp.estado.get("etapa2",{}) or {}
     g2 = (e2.get("guion_json",{}) or {}).get("fragmentos",[]) or []
     e3 = vp.estado.get("etapa3",{}) or {}
@@ -870,7 +905,7 @@ def _progress_text(vp_dir):
         f"🎭 {vp.estado.get('personaje','?')} | 📁 {vp.estado.get('plantilla_slug',_CUR_TPL or '?')}",
         f"🎙️ Voz concursante: {voz_info}",
         "",
-        f"🖼️ E1: {len(imgs)}/7 | Faltan: {', '.join(missing) if missing else 'ninguna'}",
+        f"🖼️ E1: {len([l for l in labels if not (_h3p and l == 'B')])}/{6 if _h3p else 7} | Faltan: {', '.join(missing) if missing else 'ninguna'}",
         f"🎙️ E2: {'✅' if g2 else '❌'} ({len(g2)} frags) | 🎵 E3: canción {'✅' if song_ok else '❌'} | clips5s: {len(clips5)}",
         f"🏆 E4: {'✅' if g4 else '❌'} ({len(g4)} frags) | 🎞️ FINAL: {'✅ '+os.path.basename(fv) if fv and os.path.exists(fv) else '❌'}",
     ]
@@ -1905,6 +1940,8 @@ with gr.Blocks(css=AIQUEST_CSS, theme=gr.themes.Soft(),
                                    file_types=[".png",".jpg"])
             escs_lejanos = gr.File(label="planos_lejanos 1..3",
                                    file_count="multiple", file_types=[".png",".jpg"])
+            esc_closeup = gr.File(label="plano_closeup.png (referencia de D con H3)",
+                                  file_types=[".png",".jpg"])
         with gr.Row():
             reac1 = gr.File(label="Reacciones 1ª mitad", file_count="multiple",
                             file_types=[".mp4"])
@@ -1932,6 +1969,19 @@ with gr.Blocks(css=AIQUEST_CSS, theme=gr.themes.Soft(),
     # ETAPA 1 — IMÁGENES (sin cambios)
     # ────────────────────────────────────────────────────────
     with gr.Tab("🖼️ ETAPA 1 — Imágenes A→G (Granular + Upload)"):
+        gr.Markdown("### 🖼️ Imágenes generadas — toca una para seleccionarla y regenerarla")
+        e1_live_gallery = gr.Gallery(label="Galería Etapa 1", columns=6, height=260, allow_preview=True)
+        with gr.Row():
+            e1_sel_key = gr.Radio(label="Imagen seleccionada", choices=["A","B","C","D","E","F","G"], value="A", scale=3)
+            btn_e1_regen = gr.Button("🔁 Regenerar seleccionada", variant="primary", scale=1)
+        e1_regen_status = gr.Textbox(label="Estado regeneración", interactive=False)
+        with gr.Accordion("✏️ Prompt de A (opcional — 2ª opción al método automático)", open=False):
+            gr.Markdown("Con H3-Image, A es la imagen maestra (plano cercano + cuerpo completo) y B no se genera. Si activas la casilla, A usa TU texto tal cual.")
+            e1_a_on  = gr.Checkbox(label="Usar mi prompt de A", value=False)
+            e1_a_txt = gr.Textbox(label="Prompt de A (editable)", lines=6)
+            with gr.Row():
+                btn_e1_a_load = gr.Button("📥 Cargar prompt automático actual", variant="secondary")
+                e1_a_msg = gr.Markdown("")
         gr.Markdown("### ⚙️ Parámetros")
         with gr.Row():
             img_engine_rd = gr.Radio(label="🖼️ Motor de imagen", choices=list(IMG_ENGINE_LABELS.values()),
@@ -2550,7 +2600,7 @@ with gr.Blocks(css=AIQUEST_CSS, theme=gr.themes.Soft(),
     btn_assets.click(
         ui_subir_assets_juez_independiente,
         [tpl_dd, j1_img, j1_aud, j2_img, j2_aud, j3_img, j3_aud, j4_img, j4_aud,
-         esc_cercano, escs_lejanos, reac1, reac2] + lv_uploads,
+         esc_cercano, escs_lejanos, reac1, reac2] + lv_uploads + [esc_closeup],
         [assets_status]
     )
     btn_transcribe_judges.click(
@@ -2606,6 +2656,23 @@ with gr.Blocks(css=AIQUEST_CSS, theme=gr.themes.Soft(),
         ui_refrescar_progreso, [], [progreso_box, progreso_gallery])
     btn_cont_E.click(_make_cont_fn("E"), e1_inputs, [e1_status]).then(
         ui_refrescar_progreso, [], [progreso_box, progreso_gallery])
+
+    # Etapa 1: galería visible + regeneración + prompt de A editable
+    def _e1_gal():
+        return _gallery_images(_CUR_VP_DIR) if _CUR_VP_DIR and os.path.isdir(_CUR_VP_DIR) else []
+    def _e1_gal_sel(evt: gr.SelectData):
+        try: return _gallery_images(_CUR_VP_DIR)[evt.index][1]
+        except Exception: return gr.update()
+    def _e1_regen(key, personaje, p_reemplazar, edad, vestuario, planos):
+        return ui_etapa1_paso(key, None, personaje, p_reemplazar, edad, vestuario, planos)[0]
+    demo.load(_e1_gal, [], [e1_live_gallery])
+    progreso_gallery.change(_e1_gal, [], [e1_live_gallery])
+    e1_live_gallery.select(_e1_gal_sel, None, [e1_sel_key])
+    btn_e1_regen.click(_e1_regen, [e1_sel_key] + e1_inputs, [e1_regen_status]).then(
+        ui_refrescar_progreso, [], [progreso_box, progreso_gallery]).then(_e1_gal, [], [e1_live_gallery])
+    e1_a_on.change(e1_prompt_a_set, [e1_a_on, e1_a_txt], [e1_a_msg])
+    e1_a_txt.change(e1_prompt_a_set, [e1_a_on, e1_a_txt], [e1_a_msg])
+    btn_e1_a_load.click(e1_prompt_a_cargar, [personaje, edad, vestuario], [e1_a_txt])
 
     btn_e1_todo.click(
         ui_etapa1_todo,

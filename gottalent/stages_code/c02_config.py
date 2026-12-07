@@ -157,6 +157,9 @@ def concursante_articulado(personaje_key: str) -> str:
 # ═══════════════════════════════════════════════════════════════
 # 3. SISTEMA DE PLANTILLAS — estructura persistente en disco
 # ═══════════════════════════════════════════════════════════════
+# H3-Image: plantilla de close-up (referencia de D). Vive en la misma carpeta que plantilla_plano_cercano → export/import no cambian.
+PLANTILLA_CLOSEUP_FILE = "plantilla_closeup.png"
+
 PLANTILLA_SUBDIRS = {
     "jueces_imagenes":        "imagenes/jueces",            # J1..J4 (nunca se editan)
     "escenario_lejano":       "imagenes/escenario_lejano",  # plantilla_plano_lejano_1..3
