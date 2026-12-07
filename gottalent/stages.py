@@ -23,6 +23,7 @@ SETUP = [
     18,  # CELDA 17 render final
     21,  # (sin etiqueta) re-enlazar hf_hub_download
     22,  # (sin etiqueta) hf_transfer en venvs
+    44,  # (proyecto) reacciones de jueces generadas con LTX (Etapa 3)
     99,  # (proyecto) repara torch/torchvision del venv de Qwen si hace falta
     23,  # (sin etiqueta) cerrar Gradio/túneles
 ]  # luego UI = 27 (CELDA 18 v7). El número = posición real en el notebook.

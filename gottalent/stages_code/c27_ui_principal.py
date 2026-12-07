@@ -2268,6 +2268,8 @@ with gr.Blocks(css=AIQUEST_CSS, theme=gr.themes.Soft(),
                                      type="filepath")
                 btn_add5s  = gr.Button("📤 Añadir clip", variant="secondary")
 
+        build_reacciones_gen_ui(tpl_dd)   # celda 44: reacciones de jueces generadas (GT / La Voz)
+
         gr.Markdown("### 📊 PASO 3.2 — Timeline")
         btn_tl     = gr.Button("📊 Construir timeline", variant="secondary")
         tl_status  = gr.Textbox(label="Estado timeline", interactive=False)
