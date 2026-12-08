@@ -49,6 +49,12 @@ class Progress:
             self(i / n if n else None, desc); yield x
 
 # ─────────────────────────────── contexto de construcción ───────────────────────────────
+def _lay(**kw):
+    try: return W.Layout(**kw)
+    except Exception:
+        for k in ("gap", "grid_gap", "object_fit"): kw.pop(k, None)
+        return W.Layout(**kw)
+
 _TL = threading.local()
 def _stack():
     if not hasattr(_TL, "s"): _TL.s = []
@@ -101,7 +107,7 @@ class Row(_Layout):
     def __init__(self, equal_height=False, visible=True, **_):
         super().__init__()
         self.scale, self.min_width, self._default_min = None, None, 160
-        self.outer = self.inner = W.HBox(layout=W.Layout(
+        self.outer = self.inner = W.HBox(layout=_lay(
             width="100%", flex_flow="row wrap", gap="8px",
             align_items="stretch" if equal_height else "flex-start"))
         self.outer.add_class("gt-row"); self._attach(); self.visible = visible
@@ -110,22 +116,22 @@ class Column(_Layout):
     def __init__(self, scale=None, min_width=None, visible=True, **_):
         super().__init__()
         self.scale, self.min_width, self._default_min = scale, min_width, 160
-        self.outer = self.inner = W.VBox(layout=W.Layout(width="auto", gap="6px", min_width="0"))
+        self.outer = self.inner = W.VBox(layout=_lay(width="auto", gap="6px", min_width="0"))
         self.outer.add_class("gt-col"); self._attach(); self.visible = visible
 
 class Group(_Layout):
     def __init__(self, visible=True, **_):
         super().__init__()
         self.scale, self.min_width = None, None
-        self.outer = self.inner = W.VBox(layout=W.Layout(width="100%", gap="6px"))
+        self.outer = self.inner = W.VBox(layout=_lay(width="100%", gap="6px"))
         self.outer.add_class("gt-group"); self._attach(); self.visible = visible
 
 class Accordion(_Layout):
     def __init__(self, label="", open=True, visible=True, **_):
         super().__init__()
         self.scale, self.min_width = None, None
-        self.inner = W.VBox(layout=W.Layout(width="100%", gap="6px"))
-        self.outer = W.Accordion(children=[self.inner], layout=W.Layout(width="100%"))
+        self.inner = W.VBox(layout=_lay(width="100%", gap="6px"))
+        self.outer = W.Accordion(children=[self.inner], layout=_lay(width="100%"))
         self.outer.set_title(0, label)
         self.outer.selected_index = 0 if open else None
         self._attach(); self.visible = visible
@@ -134,7 +140,7 @@ class Tabs(_Layout):
     def __init__(self, selected=None, **_):
         super().__init__()
         self.scale, self.min_width = None, None
-        self.outer = self.inner = W.Tab(layout=W.Layout(width="100%"))
+        self.outer = self.inner = W.Tab(layout=_lay(width="100%"))
         self._attach()
     def _add_tab(self, label, box):
         i = len(self.outer.children)
@@ -147,7 +153,7 @@ class Tab(_Layout):
     def __init__(self, label="", **_):
         super().__init__()
         self.scale, self.min_width = None, None
-        self.inner = self.outer = W.VBox(layout=W.Layout(width="100%", gap="6px", padding="6px 2px"))
+        self.inner = self.outer = W.VBox(layout=_lay(width="100%", gap="6px", padding="6px 2px"))
         p = _parent()
         if isinstance(p, Tabs): p._add_tab(label, self.outer)
         elif p is not None: p._add(self.outer, self)
@@ -155,7 +161,7 @@ class Tab(_Layout):
 class _RenderCtx(_Layout):
     def __init__(self, blocks):
         self._blocks = blocks; self.blocks = blocks; self.scale = self.min_width = None
-        self.inner = self.outer = W.VBox(layout=W.Layout(width="100%", gap="6px"))
+        self.inner = self.outer = W.VBox(layout=_lay(width="100%", gap="6px"))
 
 # ─────────────────────────────── Markdown ───────────────────────────────
 try:
@@ -258,13 +264,13 @@ def _img_bytes(src, max_side=1280, fmt="PNG"):
 class _Job:
     def __init__(self, blocks, name):
         self.blocks, self.name, self.row = blocks, name, None
-        self.bar = W.FloatProgress(value=0, min=0, max=1, bar_style="info", layout=W.Layout(width="220px"))
+        self.bar = W.FloatProgress(value=0, min=0, max=1, bar_style="info", layout=_lay(width="220px"))
         self.txt = W.HTML(f"⏳ {_html.escape(name)}…")
         self._ended, self._timer, self._desc, self._frac = False, None, None, None
         self._timer = threading.Timer(0.5, self._show); self._timer.daemon = True; self._timer.start()
     def _show(self):
         if self._ended or self.blocks is None: return
-        self.row = W.HBox([self.bar, self.txt], layout=W.Layout(align_items="center", gap="8px"))
+        self.row = W.HBox([self.bar, self.txt], layout=_lay(align_items="center", gap="8px"))
         self.blocks._job_add(self.row)
     def update(self, frac=None, desc=None):
         if desc is not None: self._desc = desc
@@ -363,11 +369,11 @@ class Component:
         self._value = value
         self._handlers = {}
         self._muted = False
-        self._lbl = W.HTML("", layout=W.Layout(margin="0 0 2px 0"))
+        self._lbl = W.HTML("", layout=_lay(margin="0 0 2px 0"))
         self._lbl.add_class("gt-label")
         self._info = W.HTML("")
         self._info.add_class("gt-info")
-        self.box = W.VBox([], layout=W.Layout(width="100%", min_width="0"))
+        self.box = W.VBox([], layout=_lay(width="100%", min_width="0"))
         self.box.add_class("gt-comp")
         self._refresh_label()
         self.visible = visible
@@ -479,12 +485,12 @@ class Textbox(Component):
                          interactive=interactive, **kw)
         self.lines, self.max_lines, self.type = lines or 1, max_lines, type
         ph = placeholder or ""
-        lay = W.Layout(width="100%")
+        lay = _lay(width="100%")
         if type == "password": self.w = W.Password(value=str(self._value), placeholder=ph, layout=lay)
         elif self.lines > 1: self.w = W.Textarea(value=str(self._value), placeholder=ph, rows=self.lines, layout=lay)
         else: self.w = W.Text(value=str(self._value), placeholder=ph, layout=lay)
         self.w.continuous_update = True
-        self.ro = W.HTML("", layout=W.Layout(width="100%"))
+        self.ro = W.HTML("", layout=_lay(width="100%"))
         self.ro.add_class("gt-ro")
         self._ro_render(self._value)
         self.w.observe(self._on_w, names="value")
@@ -543,7 +549,7 @@ class Number(Component):
         self.precision, self.minimum, self.maximum = precision, minimum, maximum
         self._int = precision == 0 or (precision is None and isinstance(value, int) and not isinstance(value, bool))
         v = 0 if value is None else value
-        lay = W.Layout(width="100%")
+        lay = _lay(width="100%")
         if self._int:
             self.w = (W.BoundedIntText(value=int(v), min=minimum if minimum is not None else -10**12,
                                        max=maximum if maximum is not None else 10**12, layout=lay)
@@ -579,7 +585,7 @@ class Slider(Component):
         isint = all(isinstance(x, int) for x in (minimum, maximum, self._value)) and (step is None or isinstance(step, int))
         cls = W.IntSlider if isint else W.FloatSlider
         self.w = cls(value=self._value, min=minimum, max=maximum, step=step or (1 if isint else 0.01),
-                     continuous_update=False, layout=W.Layout(width="95%"))
+                     continuous_update=False, layout=_lay(width="95%"))
         self.w.observe(self._on_w, names="value")
         self._mount([self.w])
     def _on_w(self, ch):
@@ -600,7 +606,7 @@ class Checkbox(Component):
     def __init__(self, label=None, value=False, **kw):
         super().__init__(label=label, value=bool(value), **kw)
         self.w = W.Checkbox(value=bool(value), description=str(label or ""), indent=False,
-                            layout=W.Layout(width="auto"))
+                            layout=_lay(width="auto"))
         self.w.style.description_width = "initial" if hasattr(self.w, "style") else None
         self.w.observe(self._on_w, names="value")
         self._mount([self.w])
@@ -663,7 +669,7 @@ class Dropdown(_Choice):
         super().__init__(label=label, **kw)
         self._custom = allow_custom_value
         self._init_choice(choices, value)
-        self.w = W.Dropdown(options=[l for l, _ in self.choices], index=None, layout=W.Layout(width="100%"))
+        self.w = W.Dropdown(options=[l for l, _ in self.choices], index=None, layout=_lay(width="100%"))
         if value is not None and self._find(value) is None and allow_custom_value:
             self.choices.append((str(value), value))
         self._sync_widget()
@@ -674,7 +680,7 @@ class Radio(_Choice):
     def __init__(self, choices=None, value=None, label=None, **kw):
         super().__init__(label=label, **kw)
         self._init_choice(choices, value if value is not None else (_norm_choices(choices)[0][1] if choices else None))
-        self.w = W.RadioButtons(options=[l for l, _ in self.choices], index=None, layout=W.Layout(width="100%"))
+        self.w = W.RadioButtons(options=[l for l, _ in self.choices], index=None, layout=_lay(width="100%"))
         self._sync_widget()
         self.w.observe(self._on_w, names="index")
         self._mount([self.w])
@@ -683,13 +689,13 @@ class CheckboxGroup(Component):
     def __init__(self, choices=None, value=None, label=None, **kw):
         super().__init__(label=label, value=list(value or []), **kw)
         self.choices = _norm_choices(choices)
-        self.vb = W.VBox([], layout=W.Layout(width="100%"))
+        self.vb = W.VBox([], layout=_lay(width="100%"))
         self._rebuild()
         self._mount([self.vb])
     def _rebuild(self):
         self._cbs = []
         for lbl, val in self.choices:
-            cb = W.Checkbox(value=val in self._value, description=lbl, indent=False, layout=W.Layout(width="auto"))
+            cb = W.Checkbox(value=val in self._value, description=lbl, indent=False, layout=_lay(width="auto"))
             cb.observe(self._on_w, names="value"); self._cbs.append(cb)
         self.vb.children = tuple(self._cbs)
     def _on_w(self, ch):
@@ -719,7 +725,7 @@ class Button(Component):
         super().__init__(label=None, value=value, visible=visible, **kw)
         style = {"primary": "primary", "stop": "danger"}.get(variant, "")
         self.w = W.Button(description=str(value), button_style=style,
-                          layout=W.Layout(width="100%", height="28px" if size == "sm" else "36px"))
+                          layout=_lay(width="100%", height="28px" if size == "sm" else "36px"))
         self.w.add_class("gt-" + variant)
         self.w.disabled = interactive is False
         self.w.on_click(lambda _b: self._emit("click"))
@@ -735,16 +741,16 @@ class File(Component):
         self.multiple = file_count == "multiple"
         self.file_types = file_types
         self.info_w = W.HTML("")
-        self.dl = W.VBox([], layout=W.Layout(width="100%"))
+        self.dl = W.VBox([], layout=_lay(width="100%"))
         self.up = W.FileUpload(accept=_accept(file_types), multiple=self.multiple,
                                description="📎 Elegir archivo" + ("s" if self.multiple else ""),
-                               layout=W.Layout(width="100%"))
+                               layout=_lay(width="100%"))
         self.up.observe(self._on_upload, names="value")
-        self.path_t = W.Text(placeholder="…o ruta en el servidor (archivos grandes)", layout=W.Layout(flex="1 1 auto"))
-        self.path_b = W.Button(description="Usar ruta", layout=W.Layout(width="110px"))
+        self.path_t = W.Text(placeholder="…o ruta en el servidor (archivos grandes)", layout=_lay(flex="1 1 auto"))
+        self.path_b = W.Button(description="Usar ruta", layout=_lay(width="110px"))
         self.path_b.on_click(lambda _b: self._use_path())
         self.path_t.on_submit(lambda _t: self._use_path()) if hasattr(self.path_t, "on_submit") else None
-        self.in_box = W.VBox([self.up, W.HBox([self.path_t, self.path_b])], layout=W.Layout(width="100%"))
+        self.in_box = W.VBox([self.up, W.HBox([self.path_t, self.path_b])], layout=_lay(width="100%"))
         self._mode_in = interactive is not False
         self._mount([self.in_box, self.info_w, self.dl])
         self._show_mode(self._mode_in)
@@ -796,12 +802,12 @@ class File(Component):
         for p in ps:
             try: sz = _fmt_size(os.path.getsize(p))
             except OSError: sz = "?"
-            b = W.Button(description="⬇️ Descargar", layout=W.Layout(width="130px"))
+            b = W.Button(description="⬇️ Descargar", layout=_lay(width="130px"))
             b.on_click(lambda _b, p=p: self._download(p))
             rows.append(W.HBox([W.HTML(f"📄 <b>{_html.escape(os.path.basename(p))}</b> · {sz}<br>"
                                        f"<small style='opacity:.7'>{_html.escape(p)}</small>",
-                                       layout=W.Layout(flex="1 1 auto")), b],
-                               layout=W.Layout(align_items="center")))
+                                       layout=_lay(flex="1 1 auto")), b],
+                               layout=_lay(align_items="center")))
         self.dl.children = tuple(rows)
     def _download(self, p):
         try:
@@ -822,9 +828,9 @@ class File(Component):
 class _Media(Component):
     kind = "media"
     def _upload_ui(self, accept):
-        self.up = W.FileUpload(accept=accept, multiple=False, description="⬆️ Subir", layout=W.Layout(width="140px"))
+        self.up = W.FileUpload(accept=accept, multiple=False, description="⬆️ Subir", layout=_lay(width="140px"))
         self.up.observe(self._on_upload, names="value")
-        self.clr = W.Button(description="✖", layout=W.Layout(width="40px"))
+        self.clr = W.Button(description="✖", layout=_lay(width="40px"))
         self.clr.on_click(lambda _b: (self.set(None, user=True), self._emit("clear")))
         self.up_box = W.HBox([self.up, self.clr])
     def _on_upload(self, ch):
@@ -844,7 +850,7 @@ class Image(_Media):
     def __init__(self, label=None, value=None, height=None, type="numpy", sources=None, **kw):
         super().__init__(label=label, value=None, **kw)
         self.height = height
-        self.w = W.Image(value=b"", format="png", layout=W.Layout(max_height=_px(height or 300), width="auto",
+        self.w = W.Image(value=b"", format="png", layout=_lay(max_height=_px(height or 300), width="auto",
                                                                    object_fit="contain"))
         self.w.layout.display = "none"
         self._upload_ui("image/*")
@@ -870,7 +876,7 @@ class Image(_Media):
 class Audio(_Media):
     def __init__(self, label=None, value=None, type="filepath", **kw):
         super().__init__(label=label, value=None, **kw)
-        self.w = W.Audio(value=b"", format="wav", autoplay=False, controls=True, layout=W.Layout(width="100%"))
+        self.w = W.Audio(value=b"", format="wav", autoplay=False, controls=True, layout=_lay(width="100%"))
         self.w.layout.display = "none"
         self.msg = W.HTML("")
         self._upload_ui("audio/*")
@@ -890,7 +896,7 @@ class Video(_Media):
     def __init__(self, label=None, value=None, height=None, **kw):
         super().__init__(label=label, value=None, **kw)
         self.w = W.Video(value=b"", format="mp4", controls=True, autoplay=False, loop=False,
-                         layout=W.Layout(height=_px(height) if height else "auto", max_width="100%", width="auto"))
+                         layout=_lay(height=_px(height) if height else "auto", max_width="100%", width="auto"))
         self.w.layout.display = "none"
         self.msg = W.HTML("")
         self._upload_ui("video/*")
@@ -931,13 +937,13 @@ class Gallery(Component):
         self.columns = columns if isinstance(columns, int) else 4
         self.height, self.allow_preview = height, allow_preview
         self.items, self.sel = [], None
-        self.grid = W.GridBox([], layout=W.Layout(
+        self.grid = W.GridBox([], layout=_lay(
             grid_template_columns=f"repeat({self.columns}, minmax(0,1fr))", grid_gap="6px", width="100%",
             max_height=_px((height or 300) + 60), overflow_y="auto"))
-        self.prev_img = W.Image(value=b"", format="jpeg", layout=W.Layout(max_height="520px", width="auto", object_fit="contain"))
-        self.prev_vid = W.Video(value=b"", format="mp4", controls=True, layout=W.Layout(max_height="520px", width="auto"))
+        self.prev_img = W.Image(value=b"", format="jpeg", layout=_lay(max_height="520px", width="auto", object_fit="contain"))
+        self.prev_vid = W.Video(value=b"", format="mp4", controls=True, layout=_lay(max_height="520px", width="auto"))
         self.prev_cap = W.HTML("")
-        self.prev = W.VBox([self.prev_cap, self.prev_img, self.prev_vid], layout=W.Layout(display="none"))
+        self.prev = W.VBox([self.prev_cap, self.prev_img, self.prev_vid], layout=_lay(display="none"))
         self._mount([self.grid, self.prev])
         if value: self.set(value)
     @staticmethod
@@ -964,11 +970,11 @@ class Gallery(Component):
         h = _px(max(60, (self.height or 200) - 40))
         for i, (it, cap) in enumerate(self.items):
             tb = self._thumb(it)
-            img = W.Image(value=tb or b"", format="jpeg", layout=W.Layout(max_height=h, width="auto", object_fit="contain"))
+            img = W.Image(value=tb or b"", format="jpeg", layout=_lay(max_height=h, width="auto", object_fit="contain"))
             nm = cap if cap else (os.path.basename(it) if isinstance(it, str) else f"#{i + 1}")
-            b = W.Button(description=str(nm)[:40], tooltip="Seleccionar / ampliar", layout=W.Layout(width="100%"))
+            b = W.Button(description=str(nm)[:40], tooltip="Seleccionar / ampliar", layout=_lay(width="100%"))
             b.on_click(lambda _b, i=i: self._click(i))
-            cell = W.VBox([img, b], layout=W.Layout(align_items="center", border="2px solid transparent", padding="2px"))
+            cell = W.VBox([img, b], layout=_lay(align_items="center", border="2px solid transparent", padding="2px"))
             cell.add_class("gt-gcell"); cells.append(cell)
         self.grid.children = tuple(cells)
     def _click(self, i):
@@ -1025,7 +1031,7 @@ class _Renderable:
     def __init__(self, fn, inputs, blocks, parent):
         self.fn, self.blocks = fn, blocks
         self.inputs = [inputs] if isinstance(inputs, Component) else list(inputs or [])
-        self.container = W.VBox(layout=W.Layout(width="100%", gap="6px"))
+        self.container = W.VBox(layout=_lay(width="100%", gap="6px"))
         self._lock = threading.Lock()
         if parent is not None: parent._add(self.container, None)
         for c in self.inputs: c._on("change", self.refresh_async)
@@ -1064,11 +1070,11 @@ class Blocks(_Layout):
         self._parent_blocks, self._launched, self._rendered_into = None, False, False
         self._toasts = []
         self._style = W.HTML(f"<style>{_CSS_BASE}\n{css or ''}</style>")
-        self._status = W.VBox([], layout=W.Layout(width="100%"))
-        self._jobs = W.VBox([], layout=W.Layout(width="100%"))
-        self.inner = W.VBox(layout=W.Layout(width="100%", gap="6px"))
+        self._status = W.VBox([], layout=_lay(width="100%"))
+        self._jobs = W.VBox([], layout=_lay(width="100%"))
+        self.inner = W.VBox(layout=_lay(width="100%", gap="6px"))
         self.outer = W.VBox([self._style, self._status, self._jobs, self.inner],
-                            layout=W.Layout(width="100%", max_width="1120px"))
+                            layout=_lay(width="100%", max_width="1120px"))
         self.outer.add_class("gt-app")
         self.root = self.outer
         _LAST_BLOCKS[0] = self

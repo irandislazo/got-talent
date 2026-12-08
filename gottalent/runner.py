@@ -32,11 +32,18 @@ def run(skip=(), only=None, desde=None, ui=True, extras=True):
     if ui: return launch_ui(extras=extras)
 
 def launch_ui(extras=True):
-    from . import nui
+    try:
+        import ipywidgets
+        from . import nui
+    except BaseException:
+        print("❌ ipywidgets no disponible en el kernel:\n" + traceback.format_exc()); raise
+    print(f"▶ Construyendo UI (ipywidgets {ipywidgets.__version__})…", flush=True)
     NS["nui"] = nui
     nui._SUPPRESS[0] = True                      # construir sin mostrar todavía
     try:
-        _exec(S.UI)
+        try: _exec(S.UI)
+        except BaseException:
+            print(f"❌ Falló la construcción de la UI:\n{traceback.format_exc()}"); raise
         if extras:
             for n, var, _t in S.EXTRA_TABS:
                 try: _exec(n)
@@ -54,9 +61,14 @@ def launch_ui(extras=True):
                             print(f"⚠ No se pudo montar «{title}»:\n{traceback.format_exc()}")
     finally:
         nui._SUPPRESS[0] = False
-    demo.launch()
-    demo.start_all()
-    return demo
+    try:
+        demo.launch()
+        demo.start_all()
+    except BaseException:
+        print(f"❌ Falló al mostrar la UI:\n{traceback.format_exc()}"); raise
+    print("🎬 UI LISTA ↓ (debajo de esta celda)", flush=True)
+    NS["demo"] = demo
+    return None
 
 def tool(nombre):
     """Ejecuta una celda suelta; si es una mini-UI, se muestra bajo la celda."""
