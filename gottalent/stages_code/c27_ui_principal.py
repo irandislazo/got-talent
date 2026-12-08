@@ -1,5 +1,5 @@
 # ═══════════════════════════════════════════════════════════════
-# CELDA 18 (v7): UI GRADIO — ESTILO AIQUEST + VOZ CONCURSANTE
+# CELDA 18 (v7): UI NATIVA DEL NOTEBOOK (ipywidgets) — ESTILO AIQUEST + VOZ CONCURSANTE
 #
 # NOVEDADES v7 (todo lo demás intacto):
 #   - 🖼️ Preview con imágenes en Etapas 2 y 4 (audio + imagen, sin lipsync) y
@@ -47,13 +47,17 @@ except Exception as e:
 
 
 
-import gradio as gr
 import sys
 import os
 import time
 import json
 import shutil
 import re
+
+try:
+    from gottalent.ui_kit import *
+except ImportError:
+    from ui_kit import *   # notebook: ui_kit.py en la misma carpeta
 
 # ── Estado global ─────────────────────────────────────────────
 _UI_STATE    = load_ui_state()
@@ -63,7 +67,7 @@ _LTX_PATHS   = globals().get("_LTX_PATHS", {})
 
 def _get_vp() -> VideoProject:
     if not _CUR_VP_DIR or not os.path.isdir(_CUR_VP_DIR):
-        raise gr.Error("No hay video activo. Crea un proyecto primero.")
+        raise RuntimeError("No hay video activo. Crea un proyecto primero.")
     return VideoProject(_CUR_VP_DIR)
 
 def _set_vp(vp_dir: str, tpl_slug: str):
@@ -265,12 +269,12 @@ def ui_etapa1_todo(personaje, p_reemplazar, edad, vestuario, planos,
 def ui_upload_contestant_audio(audio_file):
     """Procesa el audio subido: convierte + transcribe + actualiza estado."""
     if audio_file is None:
-        return "❌ No se recibió archivo de audio.", "", "", gr.update(interactive=False)
+        return "❌ No se recibió archivo de audio.", "", "", False
     src = audio_file if isinstance(audio_file, str) else getattr(audio_file, "name", "")
     if not src or not os.path.exists(src):
-        return "❌ Archivo inválido.", "", "", gr.update(interactive=False)
+        return "❌ Archivo inválido.", "", "", False
     texto, idioma, msg = process_contestant_upload(src)
-    return msg, texto, idioma, gr.update(interactive=bool(texto))
+    return msg, texto, idioma, bool(texto)
 
 
 def ui_generate_clone_preview(ref_text_box, preview_text_box):
@@ -299,7 +303,7 @@ def ui_adopt_design_as_ref(design_instruct_box):
     """Adopta el preview de VoiceDesign como referencia de clonación."""
     instruct = design_instruct_box.strip() if design_instruct_box else ""
     ref_wav, msg = adopt_design_as_reference(instruct)
-    return msg, gr.update(interactive=True)
+    return msg, True
 
 
 def ui_validate_contestant_voice():
@@ -460,11 +464,11 @@ def ui_refresh_tpl():
     opts = listar_plantillas()
     choices = [(n, s) for (n, s) in opts]
     val = _CUR_TPL if _CUR_TPL else (choices[0][1] if choices else None)
-    return gr.update(choices=choices, value=val)
+    return (choices, val)
 
 def ui_crear_plantilla(nombre, estilo="got_talent"):
     if not nombre or not nombre.strip():
-        return "❌ Escribe un nombre.", gr.update()
+        return "❌ Escribe un nombre."
     base = crear_plantilla(nombre.strip())
     meta = cargar_plantilla(os.path.basename(base))
     meta["estilo"] = estilo if estilo in ("got_talent", "la_voz") else "got_talent"
@@ -590,7 +594,7 @@ def ui_subir_assets_juez_independiente(tpl_slug, j1_img, j1_audios, j2_img, j2_a
 
 def ui_nuevo_video(tpl_slug, personaje):
     if not tpl_slug:
-        return "❌ Selecciona plantilla.", "", gr.update()
+        return "❌ Selecciona plantilla.", "", SKIP
     try:
         vp = create_new_video_project(tpl_slug, personaje)
         vp.estado["plantilla_slug"] = tpl_slug
@@ -600,7 +604,7 @@ def ui_nuevo_video(tpl_slug, personaje):
         _set_vp(vp.video_dir, tpl_slug)
         return f"✅ Video activo: {os.path.basename(vp.video_dir)}", vp.video_dir, ui_refresh_tpl()
     except Exception as e:
-        return f"❌ Error: {e}", "", gr.update()
+        return f"❌ Error: {e}", ""
 
 
 def ui_descargar_ltx(preset_label: str):
@@ -781,7 +785,7 @@ def ui_generar_solo_guion(etapa, tpl, personaje, historia, model_id):
     except Exception as e:
         import traceback
         log(f"[UI guion {etapa}] ❌ {e}\n{traceback.format_exc()[-1200:]}")
-        return f"❌ Error generando guion: {e}", gr.update(), gr.update()
+        return f"❌ Error generando guion: {e}", "", SKIP
 
 def ui_regen_frag(tpl, personaje, etapa_sel, frag_idx, nuevo_texto):
     try:
@@ -920,7 +924,7 @@ def ui_listar_videos():
     val = _CUR_VP_DIR if _CUR_VP_DIR and os.path.isdir(_CUR_VP_DIR) else (dirs[0] if dirs else None)
     if val and all(c[1]!=val for c in choices):
         choices.insert(0, (_video_label(val), val))
-    return gr.update(choices=choices, value=val)
+    return (choices, val)
 
 def ui_scan_ultimo_video():
     global _CUR_VP_DIR, _CUR_TPL
@@ -936,8 +940,8 @@ def ui_scan_ultimo_video():
             if tpl: _CUR_TPL = tpl
         except: pass
         _set_vp(sel, _CUR_TPL or "")
-        return _progress_text(sel), _gallery_images(sel), gr.update(choices=choices, value=sel), sel
-    return "No hay videos.\n1) Crea plantilla.\n2) Crea video.", [], gr.update(choices=choices, value=None), ""
+        return _progress_text(sel), _gallery_images(sel), sel, sel, choices
+    return "No hay videos.\n1) Crea plantilla.\n2) Crea video.", [], None, "", choices
 
 def ui_cargar_video_seleccionado(video_path):
     global _CUR_VP_DIR, _CUR_TPL
@@ -957,8 +961,8 @@ def ui_refrescar_progreso():
     return "No hay video activo.", []
 
 def ui_initial_load():
-    prog, gal, dd, ruta = ui_scan_ultimo_video()
-    return prog, gal, dd, ruta, ui_refresh_tpl()
+    prog, gal, sel, ruta, ch = ui_scan_ultimo_video()
+    return prog, gal, sel, ruta, ch, ui_refresh_tpl()
 
 
 def ui_guardar_guion_editado(etapa_sel, guion_texto):
@@ -1115,47 +1119,6 @@ def _mk_regen_cancion(clip_id):
         return ui_regen_clip_cancion(clip_id, tpl, personaje)
     return _fn
 
-# ── Timelines dinámicos (se llaman DENTRO del gr.Blocks) ─────
-def _make_dialog_timeline(etapa, tick, status_box, tpl_c, pj_c):
-    @gr.render(inputs=[tick])
-    def _render_dialog_tl(_t):
-        data = ui_filas_timeline_dialogo(etapa)
-        gr.Markdown(data["msg"])
-        for r in data["rows"]:
-            with gr.Row(equal_height=True):
-                with gr.Column(scale=5, min_width=260):
-                    gr.Markdown(r["md"])
-                with gr.Column(scale=3, min_width=220):
-                    if r["video"]:
-                        gr.Video(value=r["video"], height=150, interactive=False, show_label=False)
-                    elif r["audio"]:
-                        gr.Audio(value=r["audio"], type="filepath", interactive=False, show_label=False)
-                with gr.Column(scale=2, min_width=170):
-                    btn = gr.Button("🔄 Regenerar lipsync (LTX)", size="sm", variant="secondary")
-                    btn.click(fn=_mk_regen_dialogo(etapa, r["idx"]),
-                              inputs=[tpl_c, pj_c], outputs=[status_box]
-                    ).then(fn=_bump, inputs=[tick], outputs=[tick])
-
-def _make_song_timeline(tick, status_box, tpl_c, pj_c):
-    @gr.render(inputs=[tick])
-    def _render_song_tl(_t):
-        data = ui_filas_timeline_cancion()
-        gr.Markdown(data["msg"])
-        for r in data["rows"]:
-            if not r["lipsync"]:
-                gr.Markdown(r["md"])
-                continue
-            with gr.Row(equal_height=True):
-                with gr.Column(scale=5, min_width=260):
-                    gr.Markdown(r["md"])
-                with gr.Column(scale=3, min_width=220):
-                    if r["video"]:
-                        gr.Video(value=r["video"], height=150, interactive=False, show_label=False)
-                with gr.Column(scale=2, min_width=170):
-                    btn = gr.Button("🔄 Regenerar lipsync (LTX)", size="sm", variant="secondary")
-                    btn.click(fn=_mk_regen_cancion(r["clip_id"]),
-                              inputs=[tpl_c, pj_c], outputs=[status_box]
-                    ).then(fn=_bump, inputs=[tick], outputs=[tick])
 
 # ═══════════════════════════════════════════════════════════════
 # v8 — CLIPS 5s LEJANOS: ver · regenerar · subir desde el PC
@@ -1391,30 +1354,6 @@ def _make_gen5s_extra_fn(key):
         return ui_gen_5s_extra(key, personaje, seed_v)
     return _fn
 
-# ── Lista dinámica (se llama DENTRO del gr.Blocks, igual que _make_song_timeline) ──
-def _make_clips5s_panel(tick, status_box, pj_c, seed_c):
-    @gr.render(inputs=[tick])
-    def _render_clips5s(_t):
-        data = ui_filas_clips5s()
-        gr.Markdown(data["msg"])
-        for r in data["rows"]:
-            with gr.Row(equal_height=True):
-                with gr.Column(scale=4, min_width=240):
-                    gr.Markdown(r["md"])
-                    up = gr.File(label="Reemplazar con un clip de mi PC",
-                                 file_types=[".mp4", ".mov", ".webm", ".mkv", ".avi"],
-                                 type="filepath")
-                with gr.Column(scale=3, min_width=220):
-                    gr.Video(value=r["path"], height=150, interactive=False, show_label=False)
-                with gr.Column(scale=2, min_width=170):
-                    b_regen = gr.Button("🔄 Regenerar (LTX)", size="sm", variant="secondary")
-                    b_regen.click(fn=_mk_regen_clip5s(r["path"]),
-                                  inputs=[pj_c, seed_c], outputs=[status_box]
-                    ).then(fn=_bump, inputs=[tick], outputs=[tick])
-                    b_up = gr.Button("📤 Usar mi clip", size="sm", variant="secondary")
-                    b_up.click(fn=_mk_reemplazar_clip5s(r["path"]),
-                               inputs=[up], outputs=[status_box]
-                    ).then(fn=_bump, inputs=[tick], outputs=[tick])
 
 # ── AUTOMATIZACIÓN por etapas ────────────────────────────────
 _MODOS_DIALOGO = {
@@ -1433,10 +1372,10 @@ def ui_automatizar(tpl, personaje, historia, model_e2, model_e4, fast_e2, fast_e
     # Generador: va mostrando el progreso. Cada etapa es independiente: si una falla se anota
     # y se continúa con las demás. Orden: Etapa 2 → Canción → Etapa 4.
     if not (inc_e2 or inc_cancion or inc_e4):
-        yield "❌ Marca al menos una etapa.", gr.update()
+        yield "❌ Marca al menos una etapa.", SKIP
         return
     if not _GPU_LOCK.acquire(blocking=False):
-        yield _BUSY_MSG, gr.update()
+        yield _BUSY_MSG, SKIP
         return
     lines, last_video = [], None
     def _snap():
@@ -1448,14 +1387,14 @@ def ui_automatizar(tpl, personaje, historia, model_e2, model_e4, fast_e2, fast_e
         preview = (modo_d == "preview")
         necesita_ltx = bool(inc_cancion) or (bool(inc_e2 or inc_e4) and not preview)
         if necesita_ltx and not _LTX_PATHS:
-            yield "❌ Descarga/inicializa LTX-2.5 primero (hace falta para lipsync y canción).", gr.update()
+            yield "❌ Descarga/inicializa LTX-2.5 primero (hace falta para lipsync y canción).", SKIP
             return
 
         nombres = [n for n, a in (("Etapa 2", inc_e2), ("Canción", inc_cancion), ("Etapa 4", inc_e4)) if a]
         lines.append("📋 Plan: " + " → ".join(nombres) +
                      (f" | diálogos: {'PREVIEW con imágenes' if preview else 'completo con lipsync'}"
                       if (inc_e2 or inc_e4) else ""))
-        yield _snap(), gr.update()
+        yield _snap(), SKIP
 
         def _run_dialog(etapa, hist, mid, fast):
             return ejecutar_etapa_dialogos(
@@ -1479,7 +1418,7 @@ def ui_automatizar(tpl, personaje, historia, model_e2, model_e4, fast_e2, fast_e
                 if estilo_tl == "la_voz":
                     build_song_timeline_lavoz(vp, tpl, personaje, song_audio_path=song,
                                               use_far_planes=["E", "F", "G"],
-                                              intro_seconds=float(intro_seconds or 30))
+                                              intro_seconds=float(_UI_INTRO_S["v"] or 30))
                 else:
                     build_song_timeline(vp, tpl, personaje, song_audio_path=song,
                                         use_far_planes=["E", "F", "G"])
@@ -1495,7 +1434,7 @@ def ui_automatizar(tpl, personaje, historia, model_e2, model_e4, fast_e2, fast_e
 
         for nombre, fn in pasos:
             lines.append(f"▶️ {nombre}...")
-            yield _snap(), gr.update()
+            yield _snap(), SKIP
             try:
                 res = fn()
                 if res and os.path.exists(str(res)):
@@ -1505,7 +1444,7 @@ def ui_automatizar(tpl, personaje, historia, model_e2, model_e4, fast_e2, fast_e
                 import traceback
                 log(f"[AUTO {nombre}] ❌ {e}\n{traceback.format_exc()[-1500:]}")
                 lines.append(f"   ❌ {nombre}: {e}")
-            yield _snap(), (last_video if last_video else gr.update())
+            yield _snap(), (last_video if last_video else SKIP)
 
         if render_final:
             if preview and (inc_e2 or inc_e4):
@@ -1519,12 +1458,12 @@ def ui_automatizar(tpl, personaje, historia, model_e2, model_e4, fast_e2, fast_e
                 except Exception as e:
                     lines.append(f"❌ VIDEO FINAL: {e}")
         lines.append("✔️ Automatización terminada.")
-        yield _snap(), (last_video if last_video else gr.update())
+        yield _snap(), (last_video if last_video else SKIP)
     except Exception as e:
         import traceback
         log(f"[AUTO] ❌ {e}\n{traceback.format_exc()[-1500:]}")
         lines.append(f"❌ Error: {e}")
-        yield _snap(), gr.update()
+        yield _snap(), SKIP
     finally:
         _GPU_LOCK.release()
 
@@ -1627,93 +1566,7 @@ def _regen_lote(sel, regen_fn, nombre_fn):
     lineas.append(f"✔️ Lote terminado: {ok}/{len(sel)} regenerados.")
     yield "\n".join(lineas)
 
-def _mk_regen_lote_dialogo(etapa, idxs):
-    def _fn(tpl, personaje, *marcas):
-        sel = [i for i, m in zip(idxs, marcas) if m]
-        yield from _regen_lote(sel, lambda i: ui_regen_clip_dialogo(etapa, i, tpl, personaje),
-                               lambda i: f"fragmento #{int(i):02d}")
-    return _fn
 
-def _mk_regen_lote_cancion(clip_ids):
-    def _fn(tpl, personaje, *marcas):
-        sel = [c for c, m in zip(clip_ids, marcas) if m]
-        yield from _regen_lote(sel, lambda c: ui_regen_clip_cancion(c, tpl, personaje),
-                               lambda c: f"clip {c}")
-    return _fn
-
-def _mk_marcar(n, valor):
-    def _fn():
-        return tuple(valor for _ in range(n)) if n > 1 else valor
-    return _fn
-
-def _barra_lote(barra, chks, fn_lote, tick, status_box, tpl_c, pj_c):
-    if not chks:
-        return
-    try:
-        with barra:
-            b_all  = gr.Button("☑️ Marcar todos", size="sm", variant="secondary")
-            b_none = gr.Button("⬜ Desmarcar todos", size="sm", variant="secondary")
-            b_go   = gr.Button("🔄 Regenerar seleccionados (LTX)", size="sm", variant="primary")
-        b_all.click(fn=_mk_marcar(len(chks), True), inputs=[], outputs=chks)
-        b_none.click(fn=_mk_marcar(len(chks), False), inputs=[], outputs=chks)
-        b_go.click(fn=fn_lote, inputs=[tpl_c, pj_c] + chks, outputs=[status_box]
-                   ).then(fn=_bump, inputs=[tick], outputs=[tick])
-    except Exception as e:
-        log(f"[UI v8] ⚠ No se pudo crear la barra de selección múltiple: {e}")
-
-# — Timelines con casilla «Elegir» por fragmento (mismas firmas que los originales) —
-def _make_dialog_timeline(etapa, tick, status_box, tpl_c, pj_c):
-    @gr.render(inputs=[tick])
-    def _render_dialog_tl(_t):
-        data = ui_filas_timeline_dialogo(etapa)
-        gr.Markdown(data["msg"])
-        barra = gr.Row() if data["rows"] else None      # barra superior; se rellena al final
-        chks = []
-        for r in data["rows"]:
-            with gr.Row(equal_height=True):
-                with gr.Column(scale=1, min_width=80):
-                    chks.append(gr.Checkbox(label="Elegir", value=False))
-                with gr.Column(scale=5, min_width=260):
-                    gr.Markdown(r["md"])
-                with gr.Column(scale=3, min_width=220):
-                    if r["video"]:
-                        gr.Video(value=r["video"], height=150, interactive=False, show_label=False)
-                    elif r["audio"]:
-                        gr.Audio(value=r["audio"], type="filepath", interactive=False, show_label=False)
-                with gr.Column(scale=2, min_width=170):
-                    btn = gr.Button("🔄 Regenerar lipsync (LTX)", size="sm", variant="secondary")
-                    btn.click(fn=_mk_regen_dialogo(etapa, r["idx"]),
-                              inputs=[tpl_c, pj_c], outputs=[status_box]
-                    ).then(fn=_bump, inputs=[tick], outputs=[tick])
-        _barra_lote(barra, chks, _mk_regen_lote_dialogo(etapa, [r["idx"] for r in data["rows"]]),
-                    tick, status_box, tpl_c, pj_c)
-
-def _make_song_timeline(tick, status_box, tpl_c, pj_c):
-    @gr.render(inputs=[tick])
-    def _render_song_tl(_t):
-        data = ui_filas_timeline_cancion()
-        gr.Markdown(data["msg"])
-        barra = gr.Row() if any(r["lipsync"] for r in data["rows"]) else None
-        chks, ids = [], []
-        for r in data["rows"]:
-            if not r["lipsync"]:
-                gr.Markdown(r["md"])
-                continue
-            with gr.Row(equal_height=True):
-                with gr.Column(scale=1, min_width=80):
-                    chks.append(gr.Checkbox(label="Elegir", value=False))
-                    ids.append(r["clip_id"])
-                with gr.Column(scale=5, min_width=260):
-                    gr.Markdown(r["md"])
-                with gr.Column(scale=3, min_width=220):
-                    if r["video"]:
-                        gr.Video(value=r["video"], height=150, interactive=False, show_label=False)
-                with gr.Column(scale=2, min_width=170):
-                    btn = gr.Button("🔄 Regenerar lipsync (LTX)", size="sm", variant="secondary")
-                    btn.click(fn=_mk_regen_cancion(r["clip_id"]),
-                              inputs=[tpl_c, pj_c], outputs=[status_box]
-                    ).then(fn=_bump, inputs=[tick], outputs=[tick])
-        _barra_lote(barra, chks, _mk_regen_lote_cancion(ids), tick, status_box, tpl_c, pj_c)
 
 
 # ═══════════════════════════════════════════════════════════════
@@ -1810,1124 +1663,1119 @@ if not getattr(ejecutar_etapa_dialogos, "_v9", False):
 
 
 # ═══════════════════════════════════════════════════════════════
-# CSS AIQUEST MODERNO
+# UI NATIVA DEL NOTEBOOK (ipywidgets) — CELDA 18
+# Misma estructura, pestañas y funcionalidades de siempre, ahora
+# renderizadas DENTRO del notebook: sin servidor web, sin puertos
+# y sin enlaces externos.
 # ═══════════════════════════════════════════════════════════════
-AIQUEST_CSS = '''
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap');
-* { font-family: "Inter", sans-serif !important; }
-.gradio-container { max-width: 1120px !important; margin: auto !important; }
-.brand-header {
-    text-align: center;
-    background: linear-gradient(135deg, #6a11cb 0%, #2575fc 100%);
-    padding: 28px; border-radius: 15px; margin-bottom: 20px;
-    box-shadow: 0 10px 30px rgba(106,17,203,0.3);
-}
-.brand-title   { color: white; font-size: 2em; font-weight: 700; margin: 0 0 6px 0; }
-.brand-subtitle{ color: rgba(255,255,255,0.88); font-size: 1em; margin-bottom: 12px; }
-.voice-section {
-    background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%);
-    border: 2px solid #6a11cb; border-radius: 12px; padding: 16px; margin: 12px 0;
-}
-button.primary {
-    background: linear-gradient(135deg, #667eea 0%, #764ba2 100%) !important;
-    color: white !important; font-weight: 600 !important; border-radius: 12px !important;
-}
-button.secondary { border-radius: 10px !important; }
-.voice-validated { color: #4caf50 !important; font-weight: 700 !important; }
-.voice-pending   { color: #ff9800 !important; font-weight: 600 !important; }
-'''
 
+_UI_INTRO_S = {"v": 30.0}     # segundos iniciales de reacciones (La Voz)
+_TICKS = {}                   # listas dinámicas re-ejecutables (timelines)
+
+# ── Plantillas: el combo muestra NOMBRES y admite escribir cualquier ──
+#    valor (nombre o slug); el slug real se resuelve al leer. ─────────
+_TPL_MAP = {"n2s": {}, "s2n": {}}
+
+def _tpl_refresh(pair=None):
+    pair = pair or ui_refresh_tpl()
+    choices, val = pair
+    _TPL_MAP["n2s"] = dict(choices or [])
+    _TPL_MAP["s2n"] = {s: n for n, s in (choices or [])}
+    update_dd(tpl_dd, list(_TPL_MAP["n2s"].keys()),
+              _TPL_MAP["s2n"].get(val, val or ""))
+
+def _tpl_val():
+    v = (tpl_dd.value or "").strip()
+    return _TPL_MAP["n2s"].get(v, v)
+
+# ── Videos disponibles: etiqueta ↔ ruta ─────────────────────────
+_VID_MAP = {"l2p": {}}
+
+def _vid_refresh(pair):
+    choices, val = pair
+    _VID_MAP["l2p"] = {lbl: p for lbl, p in (choices or [])}
+    update_dd(video_selector, list(_VID_MAP["l2p"].keys()),
+              next((l for l, p in _VID_MAP["l2p"].items() if p == val), val or ""))
+
+def _vid_val():
+    v = (video_selector.value or "").strip()
+    return _VID_MAP["l2p"].get(v, v)
 
 # ═══════════════════════════════════════════════════════════════
-# UI GRADIO v6
+# SECCIÓN SUPERIOR: plantilla + nuevo video
 # ═══════════════════════════════════════════════════════════════
-with gr.Blocks(css=AIQUEST_CSS, theme=gr.themes.Soft(),
-               title="🎤 Audiciones — Got Talent / La Voz") as demo:
-
-    gr.HTML('''<div class="brand-header">
-        <div class="brand-title">🎤 Sistema de Audiciones</div>
-        <div class="brand-subtitle">
-            Generación granular · Upload manual · Voz clonada consistente ·
-            LTX-2.5 Wan2GP · Reanudación automática
-        </div>
-    </div>''')
-
-    gr.Markdown("---")
-
-    # ────────────────────────────────────────────────────────
-    # PLANTILLA + NUEVO VIDEO
-    # ────────────────────────────────────────────────────────
-    with gr.Row():
-        with gr.Column(scale=3):
-            tpl_dd = gr.Dropdown(label="📁 Plantilla activa", choices=[], value=None,
-                                 allow_custom_value=True)
-            with gr.Row():
-                new_tpl_box   = gr.Textbox(label="Nueva plantilla", value="Mi Plantilla")
-                new_tpl_style = gr.Dropdown(label="Estilo de plantilla",
-                    choices=[("Got Talent (actual)", "got_talent"), ("La Voz (giros de jueces)", "la_voz")],
-                    value="got_talent")
-                btn_crear_tpl = gr.Button("➕ Crear",  variant="primary")
-                btn_refresh_tpl = gr.Button("🔄")
-        with gr.Column(scale=2):
-            personaje    = gr.Dropdown(label="🎭 Concursante",
-                                       choices=list(PERSONAJE_OPCIONES.keys()), value="Mujer")
-            p_reemplazar = gr.Dropdown(label="🔄 Reemplazar en plantilla",
-                                       choices=list(PERSONAJE_OPCIONES.keys()), value="Mujer")
-            btn_nuevo_video = gr.Button("🎬 Crear NUEVO video", variant="primary")
-    with gr.Row():
-        status_main   = gr.Textbox(label="Estado",      interactive=False, scale=5)
-        video_dir_box = gr.Textbox(label="Directorio",  value=_CUR_VP_DIR,
-                                   interactive=False, scale=3)
-    _main_tabs = gr.Tabs()
-    _main_tabs.__enter__()
-
-    # ────────────────────────────────────────────────────────
-    # REANUDAR
-    # ────────────────────────────────────────────────────────
-    with gr.Tab("🔄 REANUDAR VIDEO EXISTENTE"):
-        with gr.Row():
-            video_selector = gr.Dropdown(
-                label="📂 Videos disponibles", choices=[], value=None,
-                allow_custom_value=True, scale=4)
-            btn_cargar  = gr.Button("▶️ Cargar",   variant="primary",   scale=1)
-            btn_refprog = gr.Button("🔄 Refrescar", variant="secondary", scale=1)
-            btn_listar  = gr.Button("📋 Listar",   variant="secondary", scale=1)
-        progreso_box     = gr.Textbox(label="Estado del proyecto", value="Cargando...",
-                                      lines=18, interactive=False)
-        progreso_gallery = gr.Gallery(label="Imágenes Etapa 1", columns=4, height=200)
-        with gr.Row():
-            video_activo_label = gr.Textbox(
-                label="Video activo",
-                value=os.path.basename(_CUR_VP_DIR) if _CUR_VP_DIR else "Ninguno",
-                interactive=False, scale=4)
-            btn_abrir = gr.Button("📁 Ruta", scale=1)
-        ruta_label = gr.Textbox(label="Ruta completa", value=_CUR_VP_DIR, interactive=False)
-
-    # ────────────────────────────────────────────────────────
-    # ASSETS JUECES INDEPENDIENTES
-    # ────────────────────────────────────────────────────────
-    with gr.Tab("📂 Assets de Plantilla (Jueces independientes)"):
-        gr.Markdown("### 👨‍⚖️ Jueces — Imagen + Audio(s) por separado")
-        gr.Markdown(
-            "⚠️ **Al subir audios de jueces, la transcripción previa se borra** "
-            "(se re-transcribirá automáticamente al ejecutar Etapa 2/4 "
-            "o usando el botón de abajo)."
-        )
-        with gr.Row():
-            with gr.Column(scale=1):
-                gr.Markdown("**Juez 1**")
-                j1_img = gr.File(label="Imagen", file_types=[".png",".jpg",".jpeg"])
-                j1_aud = gr.File(label="Audio(s)", file_count="multiple",
-                                 file_types=[".wav",".mp3",".m4a"])
-            with gr.Column(scale=1):
-                gr.Markdown("**Juez 2**")
-                j2_img = gr.File(label="Imagen", file_types=[".png",".jpg",".jpeg"])
-                j2_aud = gr.File(label="Audio(s)", file_count="multiple",
-                                 file_types=[".wav",".mp3",".m4a"])
-            with gr.Column(scale=1):
-                gr.Markdown("**Juez 3**")
-                j3_img = gr.File(label="Imagen", file_types=[".png",".jpg",".jpeg"])
-                j3_aud = gr.File(label="Audio(s)", file_count="multiple",
-                                 file_types=[".wav",".mp3",".m4a"])
-            with gr.Column(scale=1):
-                gr.Markdown("**Juez 4**")
-                j4_img = gr.File(label="Imagen", file_types=[".png",".jpg",".jpeg"])
-                j4_aud = gr.File(label="Audio(s)", file_count="multiple",
-                                 file_types=[".wav",".mp3",".m4a"])
-        gr.Markdown("---")
-        with gr.Row():
-            esc_cercano  = gr.File(label="plano_cercano.png",
-                                   file_types=[".png",".jpg"])
-            escs_lejanos = gr.File(label="planos_lejanos 1..3",
-                                   file_count="multiple", file_types=[".png",".jpg"])
-            esc_closeup = gr.File(label="plano_closeup.png (referencia de D con H3)",
-                                  file_types=[".png",".jpg"])
-        with gr.Row():
-            reac1 = gr.File(label="Reacciones 1ª mitad", file_count="multiple",
-                            file_types=[".mp4"])
-            reac2 = gr.File(label="Reacciones 2ª mitad", file_count="multiple",
-                            file_types=[".mp4"])
-        with gr.Accordion("🎤 Reacciones La Voz por juez (solo plantillas La Voz)", open=False):
-            gr.Markdown("Sube clips separados por juez y estado. Cada juez necesita al menos un clip «Girando».")
-            lv_uploads = []
-            for j in range(1, 5):
-                with gr.Row():
-                    gr.Markdown(f"**Juez {j}**")
-                    lv_uploads.extend([
-                        gr.File(label="Antes de girarse", file_count="multiple", file_types=[".mp4"], key=f"lv{j}a"),
-                        gr.File(label="Girándose (obligatorio)", file_count="multiple", file_types=[".mp4"], key=f"lv{j}g"),
-                        gr.File(label="Ya girado", file_count="multiple", file_types=[".mp4"], key=f"lv{j}d"),
-                    ])
-        with gr.Row():
-            btn_assets = gr.Button("💾 Guardar TODOS los assets", variant="secondary")
-            btn_transcribe_judges = gr.Button("🗣️ Transcribir audios de jueces ahora",
-                                              variant="secondary")
-        assets_status    = gr.Textbox(label="Estado assets/transcripción",
-                                      interactive=False, lines=8)
-
-    # ────────────────────────────────────────────────────────
-    # ETAPA 1 — IMÁGENES (sin cambios)
-    # ────────────────────────────────────────────────────────
-    with gr.Tab("🖼️ ETAPA 1 — Imágenes A→G (Granular + Upload)"):
-        gr.Markdown("### 🖼️ Imágenes generadas — toca una para seleccionarla y regenerarla")
-        e1_live_gallery = gr.Gallery(label="Galería Etapa 1", columns=6, height=260, allow_preview=True)
-        with gr.Row():
-            e1_sel_key = gr.Radio(label="Imagen seleccionada", choices=["A","B","C","D","E","F","G"], value="A", scale=3)
-            btn_e1_regen = gr.Button("🔁 Regenerar seleccionada", variant="primary", scale=1)
-        e1_regen_status = gr.Textbox(label="Estado regeneración", interactive=False)
-        with gr.Accordion("✏️ Prompt de A (opcional — 2ª opción al método automático)", open=False):
-            gr.Markdown("Con H3-Image, A es la imagen maestra (plano cercano + cuerpo completo) y B no se genera. Si activas la casilla, A usa TU texto tal cual.")
-            e1_a_on  = gr.Checkbox(label="Usar mi prompt de A", value=False)
-            e1_a_txt = gr.Textbox(label="Prompt de A (editable)", lines=6)
-            with gr.Row():
-                btn_e1_a_load = gr.Button("📥 Cargar prompt automático actual", variant="secondary")
-                e1_a_msg = gr.Markdown("")
-        gr.Markdown("### ⚙️ Parámetros")
-        with gr.Row():
-            img_engine_rd = gr.Radio(label="🖼️ Motor de imagen", choices=list(IMG_ENGINE_LABELS.values()),
-                                     value=IMG_ENGINE_LABELS[globals().get("IMG_ENGINE", "h3")])
-            img_res_rd = gr.Radio(label="📐 Resolución (H3-Image)", choices=["2K", "4K"], value=globals().get("IMG_RES", "2K"))
-            img_speed_rd = gr.Radio(label="⚡ Velocidad (H3-Image)", choices=["Turbo 2 pasos", "Balanced 4 pasos", "Quality 6 pasos"],
-                                    value={2: "Turbo 2 pasos", 4: "Balanced 4 pasos", 6: "Quality 6 pasos"}[globals().get("IMG_SPEED", 2)])
-        img_engine_msg = gr.Markdown("")
-        img_engine_rd.change(img_engine_set, [img_engine_rd], [img_engine_msg])
-        img_res_rd.change(img_res_set, [img_res_rd], [img_engine_msg])
-        img_speed_rd.change(img_speed_set, [img_speed_rd], [img_engine_msg])
-        with gr.Row():
-            edad     = gr.Number(label="Edad", value=28, precision=0)
-            vestuario = gr.Textbox(label="Vestuario", value="vestido elegante de gala")
-            planos   = gr.Radio(label="Planos lejanos", choices=[1,2,3], value=2)
-        with gr.Row():
-            dq = gr.Dropdown(label="Diffusion quant",
-                             choices=list(QWEN_IMAGE_DIFFUSION_QUANTS.keys()),
-                             value=list(QWEN_IMAGE_DIFFUSION_QUANTS.keys())[3],
-                             allow_custom_value=True)
-            eq = gr.Dropdown(label="Encoder quant",
-                             choices=list(QWEN_VL_ENCODERS.keys()),
-                             value=list(QWEN_VL_ENCODERS.keys())[0],
-                             allow_custom_value=True)
-            mq = gr.Dropdown(label="mmproj quant",
-                             choices=list(QWEN_VL_MMPROJ.keys()),
-                             value=list(QWEN_VL_MMPROJ.keys())[0],
-                             allow_custom_value=True)
-        with gr.Row():
-            stA   = gr.Slider(5,40,value=18,step=1,label="Steps A")
-            stE   = gr.Slider(5,40,value=18,step=1,label="Steps edit")
-            cfg_v = gr.Slider(1.0,10.0,value=6.0,step=0.5,label="CFG")
-            seed_v = gr.Number(label="Seed (-1=random)", value=-1, precision=0)
-        gr.Markdown("---")
-        gr.Markdown("### 🔑 PASO A — Imagen Base")
-        with gr.Row():
-            upload_A = gr.File(label="📤 Subir A", file_types=[".png",".jpg",".jpeg"])
-            btn_A    = gr.Button("▶️ Generar/Subir A", variant="primary")
-            btn_cont_A = gr.Button("⏩ Continuar desde A", variant="secondary")
-        status_A  = gr.Textbox(label="Estado A", interactive=False)
-        preview_A = gr.Image(label="Preview A", height=200)
-
-        gr.Markdown("### 🔑 PASO B — Cuerpo Completo")
-        with gr.Row():
-            upload_B = gr.File(label="📤 Subir B", file_types=[".png",".jpg",".jpeg"])
-            btn_B    = gr.Button("▶️ Generar/Subir B", variant="primary")
-            btn_cont_B = gr.Button("⏩ Continuar desde B", variant="secondary")
-        status_B  = gr.Textbox(label="Estado B", interactive=False)
-        preview_B = gr.Image(label="Preview B", height=200)
-
-        gr.Markdown("### PASO C — Plano Cercano en Escenario")
-        with gr.Row():
-            upload_C = gr.File(label="📤 Subir C", file_types=[".png",".jpg",".jpeg"])
-            btn_C    = gr.Button("▶️ Generar/Subir C", variant="primary")
-            btn_cont_C = gr.Button("⏩ Continuar desde C", variant="secondary")
-        status_C  = gr.Textbox(label="Estado C", interactive=False)
-        preview_C = gr.Image(label="Preview C", height=200)
-
-        gr.Markdown("### PASO D — Close-up")
-        with gr.Row():
-            upload_D = gr.File(label="📤 Subir D", file_types=[".png",".jpg",".jpeg"])
-            btn_D    = gr.Button("▶️ Generar/Subir D", variant="primary")
-            btn_cont_D = gr.Button("⏩ Continuar desde D", variant="secondary")
-        status_D  = gr.Textbox(label="Estado D", interactive=False)
-        preview_D = gr.Image(label="Preview D", height=200)
-
-        gr.Markdown("### PASOS E/F/G — Planos Lejanos")
-        with gr.Row():
-            upload_E = gr.File(label="📤 Subir E", file_types=[".png",".jpg",".jpeg"])
-            btn_E    = gr.Button("▶️ E", variant="primary")
-        with gr.Row():
-            upload_F = gr.File(label="📤 Subir F", file_types=[".png",".jpg",".jpeg"])
-            btn_F    = gr.Button("▶️ F", variant="primary")
-        with gr.Row():
-            upload_G = gr.File(label="📤 Subir G", file_types=[".png",".jpg",".jpeg"])
-            btn_G    = gr.Button("▶️ G", variant="primary")
-            btn_cont_E = gr.Button("⏩ Continuar desde E", variant="secondary")
-        status_EFG = gr.Textbox(label="Estado E/F/G", interactive=False)
-
-        gr.Markdown("---")
-        gr.Markdown("### 🚀 MODO RÁPIDO: Ejecutar Etapa 1 Completa")
-        btn_e1_todo = gr.Button("▶️ EJECUTAR ETAPA 1 COMPLETA", variant="primary", size="lg")
-        e1_status   = gr.Textbox(label="Estado Etapa 1", interactive=False)
-        e1_gallery  = gr.Gallery(label="Galería A..G", columns=4, height=280)
-
-    # ────────────────────────────────────────────────────────
-    # LTX-2.5
-    # ────────────────────────────────────────────────────────
-    with gr.Tab("⬇️ Modelos LTX (Wan2GP)"):
-        ltx_engine_rd = gr.Radio(label="🎞️ Motor LTX a usar", choices=list(LTX_ENGINE_LABELS.values()),
-                                 value=LTX_ENGINE_LABELS[globals().get("LTX_ENGINE", "2.5")])
-        ltx_engine_msg = gr.Markdown("")
-        ltx_engine_rd.change(ltx_engine_set, [ltx_engine_rd], [ltx_engine_msg])
-        ltx_preset_dd = gr.Dropdown(
-            label="Preset", choices=list(LTX23_PRESETS.keys()),
-            value=DEFAULT_LTX23_PRESET)
-        for k, v in LTX23_PRESETS.items():
-            gr.Markdown(f"- **{k}**: {v['desc']}")
-        btn_ltx_dl = gr.Button("⬇️ Descargar e inicializar LTX", variant="secondary")
-        ltx_status = gr.Textbox(label="Estado LTX", interactive=False, lines=7)
-        with gr.Row():
-            btn_ltx_check = gr.Button("🧪 Probar entorno LTX (diagnóstico lipsync)", variant="secondary")
-        ltx_check_status = gr.Textbox(label="Diagnóstico entorno LTX", interactive=False, lines=4)
-
-    # ════════════════════════════════════════════════════════
-    # 🎙️ VOZ DEL CONCURSANTE — SECCIÓN CENTRAL (encima de E2 y E4)
-    # Esta sección configura la voz que se usará en todo el guion.
-    # ════════════════════════════════════════════════════════
-    with gr.Tab("🎙️ VOZ DEL CONCURSANTE — Configuración (requerida para Etapas 2 y 4)"):
-        gr.HTML('''<div style="background:linear-gradient(135deg,#1a1a2e,#16213e);
-                   border:2px solid #6a11cb;border-radius:12px;padding:14px;margin-bottom:10px;">
-            <p style="color:#b0b8ff;margin:0;font-size:0.95em;">
-            ✨ <b>Pipeline de voz consistente:</b> Cualquier voz que configures aquí
-            se usará mediante <b>clonación</b> en TODOS los fragmentos del guion
-            (tanto Etapa 2 como Etapa 4), garantizando consistencia total.
-            </p></div>''')
-
-        voice_state_box = gr.Textbox(
-            label="📊 Estado actual de la voz",
-            value=ui_show_voice_state(),
-            interactive=False, lines=5
-        )
-        btn_show_voice_state = gr.Button("🔄 Actualizar estado de voz", variant="secondary")
-
-        # ── OPCIÓN A: Subir audio del concursante ────────────
-        with gr.Tab("🎤 Opción A — Subir mi audio (clonación directa)"):
-            gr.Markdown(
-                "Sube un audio claro de **mínimo 3 segundos**. "
-                "Se transcribirá automáticamente para mejorar la calidad de clonación."
-            )
-            with gr.Row():
-                contestant_audio_upload = gr.File(
-                    label="🎵 Audio del concursante",
-                    file_types=[".wav",".mp3",".m4a",".flac",".ogg"],
-                    scale=3
-                )
-                btn_process_contestant = gr.Button(
-                    "⚙️ Procesar y transcribir", variant="primary", scale=1
-                )
-            contestant_upload_status = gr.Textbox(
-                label="Estado del procesamiento",
-                interactive=False, lines=5
-            )
-            with gr.Row():
-                contestant_transcription_box = gr.Textbox(
-                    label="📝 Transcripción detectada (editable)",
-                    placeholder="Aquí aparecerá la transcripción automática...",
-                    lines=3, interactive=True, scale=4
-                )
-                contestant_lang_box = gr.Textbox(
-                    label="Idioma", interactive=False, scale=1
-                )
-            gr.Markdown("#### 🔊 Preview de clonación — valida antes de comprometerte")
-            preview_text_clone = gr.Textbox(
-                label="Texto para el preview",
-                value=PREVIEW_TEXT_ES,
-                lines=2, interactive=True
-            )
-            with gr.Row():
-                btn_gen_clone_preview = gr.Button(
-                    "▶️ Generar preview clonado", variant="primary"
-                )
-                btn_validate_clone = gr.Button(
-                    "✅ Validar esta voz para el guion", variant="primary"
-                )
-            clone_preview_status = gr.Textbox(
-                label="Estado del preview", interactive=False, lines=3
-            )
-            clone_preview_audio = gr.Audio(
-                label="🔊 Preview clonado (escucha antes de validar)",
-                type="filepath"
-            )
-
-        # ── OPCIÓN B: Diseñar voz con descripción ─────────────
-        with gr.Tab("🎨 Opción B — Diseñar voz (VoiceDesign → Referencia)"):
-            gr.Markdown(
-                "Describe la voz que quieres. "
-                "Se generará una **muestra de audio**. "
-                "Si te gusta, la adoptamos como referencia y el guion completo "
-                "usará **clonación** de esa voz para consistencia máxima."
-            )
-            gr.Markdown("**Ejemplos de descripción:**")
-            gr.Markdown(
-                "- `A young female, cheerful, singing naturally, Spanish speaking`\n"
-                "- `A teenage girl, shy but expressive, soft and emotional, Spanish`\n"
-                "- `A mature woman, warm and determined, clear pronunciation, Spanish`\n"
-                "- `A young male, confident, energetic, moderate pitch, Spanish`"
-            )
-            design_instruct_box = gr.Textbox(
-                label="✏️ Descripción de la voz (en inglés para mejores resultados)",
-                placeholder="A young female, cheerful, speaking clearly with natural warmth, Spanish speaking",
-                lines=3, interactive=True
-            )
-            preview_text_design = gr.Textbox(
-                label="Texto para el preview",
-                value=PREVIEW_TEXT_ES,
-                lines=2, interactive=True
-            )
-            with gr.Row():
-                btn_gen_design_preview = gr.Button(
-                    "▶️ Generar preview VoiceDesign", variant="primary"
-                )
-                btn_adopt_design = gr.Button(
-                    "✅ Usar esta voz como referencia y validar",
-                    variant="primary"
-                )
-            design_preview_status = gr.Textbox(
-                label="Estado del diseño", interactive=False, lines=4
-            )
-            design_preview_audio = gr.Audio(
-                label="🔊 Preview de voz diseñada (escucha y compara)",
-                type="filepath"
-            )
-            gr.Markdown(
-                "ℹ️ Al pulsar **'Usar esta voz como referencia'**, "
-                "el audio del preview se convierte en la referencia de clonación. "
-                "A partir de ese momento, el guion completo clona esa voz."
-            )
-
-        # ── Estado final de validación ────────────────────────
-        gr.Markdown("---")
-        with gr.Row():
-            btn_validate_final = gr.Button(
-                "✅ CONFIRMAR voz como lista para el guion",
-                variant="primary", size="lg"
-            )
-            btn_voice_state_refresh = gr.Button("🔄 Refrescar estado", variant="secondary")
-        voice_validation_final_box = gr.Textbox(
-            label="✅ Estado de validación final",
-            interactive=False, lines=4
-        )
-
-    # ════════════════════════════════════════════════════════
-    # ETAPA 3 — CANCIÓN
-    # ════════════════════════════════════════════════════════
-    with gr.Tab("🎵 ETAPA 3 — Canción con Lipsync"):
-        with gr.Row():
-            song_file  = gr.File(label="Audio canción",
-                                 file_types=[".wav",".mp3",".m4a",".flac"])
-            intro_seconds = gr.Number(label="Segundos iniciales de reacciones (La Voz)", value=30, minimum=0, maximum=120, precision=1)
-            btn_song   = gr.Button("💾 Guardar canción")
-            song_status = gr.Textbox(label="Estado canción", interactive=False)
-
-        gr.Markdown("### 🎬 PASO 3.1 — Clips 5s (validación individual)")
-        with gr.Row():
-            far_res_dd    = gr.Dropdown(label="📐 Resolución clips lejanos", choices=LTX_RES_CHOICES, value=LTX_UI_CFG["far_res"])
-            far_aspect_dd = gr.Dropdown(label="📏 Aspect ratio (lejanos)", choices=LTX_ASPECT_CHOICES, value=LTX_UI_CFG["far_aspect"],
-                                        info="Auto sigue la imagen de referencia. Solo aplica si eliges 720p/540p/480p.")
-            far_dur_dd    = gr.Dropdown(label="⏱️ Duración del fragmento", choices=["2s", "3s", "5s"], value=f"{int(LTX_UI_CFG['far_dur'])}s",
-                                        info="También define el largo de los planos lejanos al construir el timeline.")
-        with gr.Row():
-            seed_5s       = gr.Number(label="Seed", value=-1, precision=0)
-            btn_gen5s_E   = gr.Button("▶️ Clip E", variant="primary")
-            btn_gen5s_F   = gr.Button("▶️ Clip F", variant="primary")
-            btn_gen5s_G   = gr.Button("▶️ Clip G", variant="primary")
-            btn_gen5s_all = gr.Button("🚀 Todos los clips 5s", variant="secondary")
-        with gr.Row():
-            btn_gen5s_Ex = gr.Button("➕ Clip E+ (otro de E)", variant="secondary")
-            btn_gen5s_Fx = gr.Button("➕ Clip F+ (otro de F)", variant="secondary")
-            btn_gen5s_Gx = gr.Button("➕ Clip G+ (otro de G)", variant="secondary")
-        clips5s_status  = gr.Textbox(label="Estado clips 5s", interactive=False)
-        clips5s_gallery = gr.Gallery(label="Clips 5s generados", columns=3, height=200)
-
-        with gr.Accordion("🔄 Regenerar clip 5s específico", open=False):
-            with gr.Row():
-                clip_path_in  = gr.Textbox(label="Ruta del clip")
-                seed_regen5s  = gr.Number(label="Seed", value=-1, precision=0)
-                btn_regen5s   = gr.Button("🔄 Regenerar")
-            regen5s_status = gr.Textbox(label="Estado", interactive=False)
-
-        with gr.Accordion("🎞️ Clips 5s lejanos — ver, regenerar y subir los tuyos", open=False):
-            gr.Markdown("Cada clip muestra su video, **🔄 Regenerar (LTX)** (con la seed de arriba; si LTX falla "
-                        "se conserva el anterior) y **📤 Usar mi clip** para reemplazarlo por un video de tu PC "
-                        "(se convierte a 1152x704, 24 fps, sin audio, 5 s). El resto del pipeline no cambia.")
-            tick_5s = gr.State(0)
-            btn_list5s = gr.Button("🔄 Actualizar lista de clips 5s", size="sm", variant="secondary")
-            clips5s_st2 = gr.Textbox(label="Estado (clips 5s)", interactive=False, lines=2)
-            _make_clips5s_panel(tick_5s, clips5s_st2, personaje, seed_5s)
-            gr.Markdown("**➕ Añadir un clip nuevo desde mi PC** (como extra para la distribución):")
-            with gr.Row():
-                add5s_key  = gr.Radio(label="Imagen/plano", choices=["E", "F", "G"], value="E")
-                add5s_file = gr.File(label="Video del PC",
-                                     file_types=[".mp4", ".mov", ".webm", ".mkv", ".avi"],
-                                     type="filepath")
-                btn_add5s  = gr.Button("📤 Añadir clip", variant="secondary")
-
-        build_reacciones_gen_ui(tpl_dd)   # celda 44: reacciones de jueces generadas (GT / La Voz)
-
-        gr.Markdown("### 📊 PASO 3.2 — Timeline")
-        btn_tl     = gr.Button("📊 Construir timeline", variant="secondary")
-        tl_status  = gr.Textbox(label="Estado timeline", interactive=False)
-        tl_html    = gr.HTML(
-            value="<div style='background:#1a1a1a;border:1px solid #444;"
-                  "border-radius:8px;padding:8px;min-height:50px;"
-                  "color:#aaa;font-family:monospace;'>Timeline aparecerá aquí.</div>"
-        )
-
-        gr.Markdown("### 🧩 Timeline por fragmentos (regenerar lipsync clip a clip)")
-        gr.Markdown("Cada clip lipsync muestra su video y un botón **🔄 Regenerar lipsync (LTX)** que rehace "
-                    "solo ese tramo con seed nueva (si LTX falla se conserva el anterior). "
-                    "Al pulsar «Renderizar Etapa 3», los lipsync ya hechos se reutilizan.")
-        tick_e3 = gr.State(0)
-        btn_tl_frag = gr.Button("🔄 Actualizar fragmentos", size="sm", variant="secondary")
-        regen_tl_st_e3 = gr.Textbox(label="Estado de regeneración (canción)", interactive=False, lines=2)
-        _make_song_timeline(tick_e3, regen_tl_st_e3, tpl_dd, personaje)
-
-        gr.Markdown("### 🎤 Resolución de los clips lipsync de la canción")
-        with gr.Row():
-            song_res_dd    = gr.Dropdown(label="📐 Resolución lipsync canción", choices=LTX_RES_CHOICES, value=LTX_UI_CFG["song_res"])
-            song_aspect_dd = gr.Dropdown(label="📏 Aspect ratio (canción)", choices=LTX_ASPECT_CHOICES, value=LTX_UI_CFG["song_aspect"],
-                                         info="Auto sigue la imagen de referencia. Solo aplica si eliges 720p/540p/480p.")
-        gr.Markdown("### ▶️ PASO 3.3 — Renderizar")
-        btn_render3  = gr.Button("▶️ Renderizar Etapa 3", variant="primary")
-        e3_status    = gr.Textbox(label="Estado Etapa 3", interactive=False)
-        e3_video     = gr.Video(label="Preview canción", height=240)
-
-    # ════════════════════════════════════════════════════════
-    # ETAPA 2 — DIÁLOGOS INICIALES
-    # ════════════════════════════════════════════════════════
-    with gr.Tab("🎙️ ETAPA 2 — Diálogos iniciales"):
-        gr.HTML('''<div style="background:#0d2137;border-left:4px solid #2575fc;
-                   padding:10px;border-radius:6px;margin-bottom:12px;">
-            <p style="color:#7eb8f7;margin:0;font-size:0.9em;">
-            🎙️ <b>Requiere voz del concursante validada</b> (sección de arriba).<br>
-            Los jueces usarán sus audios de plantilla (auto-transcritos).<br>
-            Si no hay audio de juez, se aplica VoiceDesign fallback automático.
-            </p></div>''')
-        with gr.Row():
-            e2_dlg_res = gr.Dropdown(label="📐 Resolución lipsync diálogos", choices=LTX_RES_CHOICES, value=LTX_UI_CFG["dlg_res"])
-            e2_dlg_asp = gr.Dropdown(label="📏 Aspect ratio (diálogos)", choices=LTX_ASPECT_CHOICES, value=LTX_UI_CFG["dlg_aspect"],
-                                      info="Auto sigue la imagen de referencia. Solo aplica si eliges 720p/540p/480p.")
-
-        historia_box = gr.Textbox(
-            label="Historia personal del concursante",
-            placeholder="Ej: 'Perdió su trabajo, cuida a sus hijos sola, "
-                        "la música es su única salida...'",
-            lines=4
-        )
-        with gr.Row():
-            model_id_e2  = gr.Dropdown(
-                label="Modelo xKiro para guion",
-                choices=list(XKIRO_MODEL_OPTIONS.values()),
-                value=DEFAULT_XKIRO_TEXT_MODEL_ID,
-                allow_custom_value=True, scale=3
-            )
-            fast_mode_e2 = gr.Checkbox(
-                label="Fast Mode TTS (sin transcripción ref)",
-                value=False, scale=1
-            )
-        with gr.Row():
-            btn_e2_regen_guion = gr.Button("📝 Generar solo guion (sin TTS)",
-                                           variant="secondary")
-            btn_e2_actual      = gr.Button("⏯️ Generar Etapa 2 con guion actual",
-                                           variant="primary")
-            btn_e2             = gr.Button("▶️ Ejecutar completa (guion NUEVO + TTS + video)",
-                                           variant="secondary")
-        with gr.Row():
-            btn_e2_preview   = gr.Button("🖼️ Preview con imágenes (audio + imagen, sin lipsync)",
-                                         variant="secondary")
-            btn_e2_continuar = gr.Button("🎬 Continuar con lipsync (usa guion y audios del preview)",
-                                         variant="primary")
-        e2_status = gr.Textbox(label="Estado Etapa 2", interactive=False, lines=3)
-        e2_preview_video = gr.Video(label="🖼️ Preview con imágenes (Etapa 2)", height=240)
-        e2_video  = gr.Video(label="Preview Etapa 2", height=240)
-
-        gr.Markdown("### 🧩 Timeline de fragmentos — Etapa 2")
-        gr.Markdown("Cada fragmento muestra su estado y su clip. **🔄 Regenerar lipsync** rehace solo el clip LTX "
-                    "de ese fragmento (reutiliza su audio) y reensambla el video de la etapa.")
-        tick_e2 = gr.State(0)
-        btn_tl_e2 = gr.Button("🔄 Actualizar timeline E2", size="sm", variant="secondary")
-        regen_tl_st_e2 = gr.Textbox(label="Estado de regeneración (E2)", interactive=False, lines=2)
-        _make_dialog_timeline("etapa2", tick_e2, regen_tl_st_e2, tpl_dd, personaje)
-
-        with gr.Accordion("🔄 Regenerar fragmento individual (E2)", open=False):
-            with gr.Row():
-                etapa_sel_e2  = gr.Dropdown(label="Etapa", choices=["etapa2","etapa4"],
-                                            value="etapa2")
-                frag_idx_n    = gr.Number(label="Índice fragmento (0-based)",
-                                          value=0, precision=0)
-            nuevo_txt = gr.Textbox(label="Nuevo texto (vacío=usar original)", lines=3)
-            btn_regen_frag  = gr.Button("🔄 Regenerar fragmento", variant="secondary")
-            regen_frag_st   = gr.Textbox(label="Estado", interactive=False)
-
-        with gr.Row():
-            btn_ver_guion = gr.Button("📄 Ver guion JSON (E2 + E4)")
-        guion_json_box = gr.Code(label="Guion JSON", language="json", lines=20)
-
-        with gr.Accordion("✏️ EDITAR GUION MANUALMENTE", open=False):
-            gr.Markdown(
-                    "Edita el JSON directamente. Cambia textos, emociones o duraciones.\n"
-                    "Al guardar, pulsa **'⏯️ Generar Etapa con guion actual'** para usar "
-                    "**este guion editado** (no se llama a la IA).\n"
-                    "⚠ 'Ejecutar completa' genera un guion NUEVO (el anterior queda respaldado).\n"
-                    "Solo se rehacen audio/video de los fragmentos cuyo texto cambió."
-            )
-            with gr.Row():
-                etapa_edit_sel = gr.Dropdown(
-                    label="Etapa a editar",
-                    choices=["etapa2", "etapa4"],
-                    value="etapa2", scale=1
-                )
-                btn_cargar_guion_edit = gr.Button(
-                    "📥 Cargar guion actual", variant="secondary", scale=1
-                )
-            guion_edit_box = gr.Code(
-                label="Guion JSON editable",
-                language="json",
-                lines=25,
-                interactive=True
-            )
-            with gr.Row():
-                btn_guardar_guion_edit = gr.Button(
-                    "💾 Guardar guion editado", variant="primary"
-                )
-                guion_edit_status = gr.Textbox(label="Estado", interactive=False)
-
-            # Wiring
-            btn_cargar_guion_edit.click(
-                fn=lambda et: json.dumps(
-                    (_get_vp().estado.get(et, {}).get("guion_json", {})),
-                    ensure_ascii=False, indent=2
-                ),
-                inputs=[etapa_edit_sel],
-                outputs=[guion_edit_box]
-            )
-            btn_guardar_guion_edit.click(
-                fn=ui_guardar_guion_editado,
-                inputs=[etapa_edit_sel, guion_edit_box],
-                outputs=[guion_edit_status]
-            )
-
-
-    # ════════════════════════════════════════════════════════
-    # ETAPA 4 — DIÁLOGOS FINALES
-    # ════════════════════════════════════════════════════════
-    with gr.Tab("🏆 ETAPA 4 — Diálogos finales de los jueces"):
-        gr.HTML('''<div style="background:#0d2137;border-left:4px solid #6a11cb;
-                   padding:10px;border-radius:6px;margin-bottom:12px;">
-            <p style="color:#b0b8ff;margin:0;font-size:0.9em;">
-            🎙️ <b>Requiere voz del concursante validada</b> (sección de arriba).<br>
-            En esta etapa hablan principalmente los jueces (≥70% del tiempo).<br>
-            La misma referencia del concursante se usa si éste responde brevemente.
-            </p></div>''')
-        with gr.Row():
-            e4_dlg_res = gr.Dropdown(label="📐 Resolución lipsync diálogos", choices=LTX_RES_CHOICES, value=LTX_UI_CFG["dlg_res"])
-            e4_dlg_asp = gr.Dropdown(label="📏 Aspect ratio (diálogos)", choices=LTX_ASPECT_CHOICES, value=LTX_UI_CFG["dlg_aspect"],
-                                      info="Auto sigue la imagen de referencia. Solo aplica si eliges 720p/540p/480p.")
-
-        ctx_e4_box = gr.Textbox(
-            label="Contexto para el guion (opcional) — historia del concursante / cómo fue su actuación",
-            placeholder="Ej: 'Perdió su trabajo, cuida a sus hijos sola, la música es su única salida... "
-                        "cantó con la voz quebrada y el público se puso de pie...'",
-            lines=4,
-            info="Se usa al generar un guion NUEVO de la Etapa 4. Vacío = comportamiento de siempre."
-        )
-
-        with gr.Row():
-            model_id_e4  = gr.Dropdown(
-                label="Modelo xKiro para guion",
-                choices=list(XKIRO_MODEL_OPTIONS.values()),
-                value=DEFAULT_XKIRO_TEXT_MODEL_ID,
-                allow_custom_value=True, scale=3
-            )
-            fast_mode_e4 = gr.Checkbox(
-                label="Fast Mode TTS", value=False, scale=1
-            )
-        with gr.Row():
-            btn_e4_regen_guion = gr.Button("📝 Generar solo guion (sin TTS)",
-                                           variant="secondary")
-            btn_e4_actual      = gr.Button("⏯️ Generar Etapa 4 con guion actual",
-                                           variant="primary")
-            btn_e4               = gr.Button("▶️ Ejecutar completa (guion NUEVO + TTS + video)",
-                                           variant="secondary")
-        with gr.Row():
-            btn_e4_preview   = gr.Button("🖼️ Preview con imágenes (audio + imagen, sin lipsync)",
-                                         variant="secondary")
-            btn_e4_continuar = gr.Button("🎬 Continuar con lipsync (usa guion y audios del preview)",
-                                         variant="primary")
-        e4_status = gr.Textbox(label="Estado Etapa 4", interactive=False, lines=3)
-        e4_preview_video = gr.Video(label="🖼️ Preview con imágenes (Etapa 4)", height=240)
-        e4_video  = gr.Video(label="Preview Etapa 4", height=240)
-
-        gr.Markdown("### 🧩 Timeline de fragmentos — Etapa 4")
-        gr.Markdown("Cada fragmento muestra su estado y su clip. **🔄 Regenerar lipsync** rehace solo el clip LTX "
-                    "de ese fragmento (reutiliza su audio) y reensambla el video de la etapa.")
-        tick_e4 = gr.State(0)
-        btn_tl_e4 = gr.Button("🔄 Actualizar timeline E4", size="sm", variant="secondary")
-        regen_tl_st_e4 = gr.Textbox(label="Estado de regeneración (E4)", interactive=False, lines=2)
-        _make_dialog_timeline("etapa4", tick_e4, regen_tl_st_e4, tpl_dd, personaje)
-
-        with gr.Accordion("🔄 Regenerar fragmento individual (E4)", open=False):
-            with gr.Row():
-                etapa_sel_e4  = gr.Dropdown(label="Etapa", choices=["etapa2","etapa4"],
-                                            value="etapa4")
-                frag_idx_e4   = gr.Number(label="Índice fragmento (0-based)",
-                                           value=0, precision=0)
-            nuevo_txt_e4 = gr.Textbox(label="Nuevo texto (vacío=usar original)", lines=3)
-            btn_regen_frag_e4 = gr.Button("🔄 Regenerar fragmento E4", variant="secondary")
-            regen_frag_st_e4  = gr.Textbox(label="Estado", interactive=False)
-
-    # ════════════════════════════════════════════════════════
-    # RENDER FINAL
-    # ════════════════════════════════════════════════════════
-    # ════════════════════════════════════════════════════════
-    # 🚀 AUTOMATIZACIÓN (v7)
-    # ════════════════════════════════════════════════════════
-    with gr.Tab("🚀 AUTOMATIZACIÓN — generar varias etapas de una vez"):
-        gr.Markdown(
-            "Marca qué etapas generar y pulsa **Generar lo marcado**. Si desmarcas una (o las dos de diálogos) "
-            "esa etapa se omite; con solo «Canción» marcada se genera únicamente la canción. "
-            "Cada etapa es independiente: si una falla se anota y se sigue con las demás. "
-            "Orden: Etapa 2 → Canción → Etapa 4. Requiere voz validada (E2/E4) y canción guardada (Canción).\n\n"
-            "💡 Para **validar primero y rehacer después**: modo «Solo preview con imágenes», revisa el timeline y "
-            "luego «🎬 Continuar con lipsync» en cada etapa (reutiliza guion y audios)."
-        )
-        with gr.Row():
-            au_dlg_res = gr.Dropdown(label="📐 Resolución lipsync diálogos", choices=LTX_RES_CHOICES, value=LTX_UI_CFG["dlg_res"])
-            au_dlg_asp = gr.Dropdown(label="📏 Aspect ratio (diálogos)", choices=LTX_ASPECT_CHOICES, value=LTX_UI_CFG["dlg_aspect"],
-                                      info="Auto sigue la imagen de referencia. Solo aplica si eliges 720p/540p/480p.")
-        with gr.Row():
-            au_far_res = gr.Dropdown(label="📐 Resolución clips lejanos", choices=LTX_RES_CHOICES, value=LTX_UI_CFG["far_res"])
-            au_far_asp = gr.Dropdown(label="📏 Aspect ratio (lejanos)", choices=LTX_ASPECT_CHOICES, value=LTX_UI_CFG["far_aspect"])
-            au_far_dur = gr.Dropdown(label="⏱️ Duración fragmento lejano", choices=["2s", "3s", "5s"], value=f"{int(LTX_UI_CFG['far_dur'])}s")
-        with gr.Row():
-            au_song_res = gr.Dropdown(label="📐 Resolución lipsync canción", choices=LTX_RES_CHOICES, value=LTX_UI_CFG["song_res"])
-            au_song_asp = gr.Dropdown(label="📏 Aspect ratio (canción)", choices=LTX_ASPECT_CHOICES, value=LTX_UI_CFG["song_aspect"])
-        with gr.Row():
-            auto_e2 = gr.Checkbox(label="🎙️ Etapa 2 (diálogos iniciales)", value=True)
-            auto_e3 = gr.Checkbox(label="🎵 Canción (Etapa 3)", value=True)
-            auto_e4 = gr.Checkbox(label="🏆 Etapa 4 (jueces finales)", value=True)
-        with gr.Row():
-            auto_modo_dialogo = gr.Radio(label="Modo de diálogos (E2/E4)",
-                                         choices=list(_MODOS_DIALOGO.keys()),
-                                         value=list(_MODOS_DIALOGO.keys())[0])
-            auto_modo_guion = gr.Radio(label="Guion de E2/E4",
-                                       choices=list(_MODOS_GUION.keys()),
-                                       value=list(_MODOS_GUION.keys())[0])
-        with gr.Row():
-            auto_ctx_e2 = gr.Textbox(
-                label="📝 Contexto del guion — Etapa 2 (opcional)",
-                lines=4,
-                placeholder="Ej: historia personal del concursante...",
-                info="Si lo rellenas, sustituye a «Historia personal» de la Etapa 2 solo dentro de la automatización."
-            )
-            auto_ctx_e4 = gr.Textbox(
-                label="📝 Contexto del guion — Etapa 4 (opcional)",
-                lines=4,
-                placeholder="Ej: la misma historia + cómo fue la actuación...",
-                info="Si está vacío se usa el contexto de la sección Etapa 4."
-            )
-        gr.Markdown("ℹ️ Los contextos solo se aplican cuando se **escribe un guion nuevo**: elige "
-                    "«Generar guion NUEVO» (con «Reutilizar» y un guion ya existente no se vuelve a escribir).")
-        with gr.Row():
-            auto_reconstruir_tl = gr.Checkbox(
-                label="Reconstruir el timeline de la canción (si no, se conserva el que ya validaste)",
-                value=False)
-            auto_render_final = gr.Checkbox(
-                label="Renderizar VIDEO FINAL al terminar (solo con diálogos en modo Completo)", value=False)
-        with gr.Row():
-            btn_auto_todo = gr.Button("🚀 Generar lo marcado", variant="primary", size="lg")
-            btn_auto_e2e4 = gr.Button("🎙️ Solo Etapas 2 y 4 (juntas)", variant="secondary")
-            btn_auto_cancion = gr.Button("🎵 Solo canción", variant="secondary")
-        auto_status = gr.Textbox(label="Progreso de la automatización", interactive=False, lines=10)
-        auto_video  = gr.Video(label="Último video generado", height=300)
-
-    with gr.Tab("🎞️ RENDER FINAL"):
-        with gr.Row():
-            etapa2_on = gr.Checkbox(label="Incluir Etapa 2 (diálogos iniciales)", value=True)
-            gr.Markdown("**Etapa 3: siempre incluida**")
-            etapa4_on = gr.Checkbox(label="Incluir Etapa 4 (jueces finales)", value=True)
-        btn_final    = gr.Button("🏁 Renderizar VIDEO FINAL", variant="primary", size="lg")
-        final_status = gr.Textbox(label="Estado", interactive=False)
-        final_video  = gr.Video(label="VIDEO FINAL", height=360)
-
-    # ════════════════════════════════════════════════════════
-    # UTILIDADES
-    # ════════════════════════════════════════════════════════
-    with gr.Tab("🛠️ Utilidades"):
-        with gr.Row():
-            btn_estado  = gr.Button("📋 Ver estado completo")
-            btn_dataset = gr.Button("☁️ Publicar → Kaggle Dataset")
-        util_status = gr.Textbox(label="Info", interactive=False, lines=10)
-
-    # ════════════════════════════════════════════════════════
-    # LOGS
-    # ════════════════════════════════════════════════════════
-    with gr.Tab("📟 Consola (run.log)"):
-        logs_box = gr.Textbox(label="Logs", value=tail_log(),
-                              lines=28, max_lines=50, interactive=False)
-    _main_tabs.__exit__(None, None, None)
-    timer = gr.Timer(2.5)
-
-    # ════════════════════════════════════════════════════════
-    # WIRING — TODOS LOS EVENTOS
-    # ════════════════════════════════════════════════════════
-
-  # ── REEMPLAZAR POR (carga mínima inmediata):
-    demo.load(
-        fn=ui_initial_load,
-        inputs=[],
-        outputs=[progreso_box, progreso_gallery, video_selector, ruta_label, tpl_dd],
-    )
-
-    # Reanudación
-    btn_cargar.click(
-        fn=ui_cargar_video_seleccionado, inputs=[video_selector],
-        outputs=[progreso_box, progreso_gallery, video_activo_label, ruta_label]
-    ).then(fn=ui_refresh_tpl, inputs=[], outputs=[tpl_dd]).then(
-        fn=_bump3, inputs=[tick_e2, tick_e3, tick_e4], outputs=[tick_e2, tick_e3, tick_e4])
-    btn_refprog.click(fn=ui_refrescar_progreso, inputs=[],
-                      outputs=[progreso_box, progreso_gallery])
-    btn_listar.click(fn=ui_listar_videos, inputs=[], outputs=[video_selector])
-    btn_abrir.click(fn=lambda: _CUR_VP_DIR or "", inputs=[], outputs=[ruta_label])
-
-    # Plantillas
-    btn_refresh_tpl.click(ui_refresh_tpl, [], [tpl_dd])
-    btn_crear_tpl.click(ui_crear_plantilla, [new_tpl_box, new_tpl_style], [status_main, tpl_dd])
-    btn_assets.click(
-        ui_subir_assets_juez_independiente,
-        [tpl_dd, j1_img, j1_aud, j2_img, j2_aud, j3_img, j3_aud, j4_img, j4_aud,
-         esc_cercano, escs_lejanos, reac1, reac2] + lv_uploads + [esc_closeup],
-        [assets_status]
-    )
-    btn_transcribe_judges.click(
-        fn=ui_transcribe_judges, inputs=[tpl_dd], outputs=[assets_status]
-    )
-
-    # Nuevo video
-    btn_nuevo_video.click(
-        ui_nuevo_video, [tpl_dd, personaje],
-        [status_main, video_dir_box, tpl_dd]
-    ).then(ui_scan_ultimo_video, [],
-           [progreso_box, progreso_gallery, video_selector, ruta_label]).then(
-        _bump3, [tick_e2, tick_e3, tick_e4], [tick_e2, tick_e3, tick_e4])
-
-    # LTX
-    btn_ltx_dl.click(ui_descargar_ltx, [ltx_preset_dd], [ltx_status])
-
-    # ── ETAPA 1 GRANULAR ──────────────────────────────────
-    e1_inputs = [personaje, p_reemplazar, edad, vestuario, planos]
-
-    def _make_paso_fn(key):
-        def paso_wrapper(upload_file, personaje, p_reemplazar, edad, vestuario, planos):
-            return ui_etapa1_paso(key, upload_file, personaje, p_reemplazar, edad, vestuario, planos)
-        return paso_wrapper
-
-    def _make_cont_fn(start_key):
-        def cont_wrapper(personaje, p_reemplazar, edad, vestuario, planos):
-            return ui_etapa1_continuar_desde(start_key, personaje, p_reemplazar, edad, vestuario, planos)
-        return cont_wrapper
-
-    btn_A.click(_make_paso_fn("A"), [upload_A]+e1_inputs, [status_A, preview_A]).then(
-        ui_refrescar_progreso, [], [progreso_box, progreso_gallery])
-    btn_B.click(_make_paso_fn("B"), [upload_B]+e1_inputs, [status_B, preview_B]).then(
-        ui_refrescar_progreso, [], [progreso_box, progreso_gallery])
-    btn_C.click(_make_paso_fn("C"), [upload_C]+e1_inputs, [status_C, preview_C]).then(
-        ui_refrescar_progreso, [], [progreso_box, progreso_gallery])
-    btn_D.click(_make_paso_fn("D"), [upload_D]+e1_inputs, [status_D, preview_D]).then(
-        ui_refrescar_progreso, [], [progreso_box, progreso_gallery])
-    btn_E.click(_make_paso_fn("E"), [upload_E]+e1_inputs, [status_EFG, preview_A]).then(
-        ui_refrescar_progreso, [], [progreso_box, progreso_gallery])
-    btn_F.click(_make_paso_fn("F"), [upload_F]+e1_inputs, [status_EFG, preview_A]).then(
-        ui_refrescar_progreso, [], [progreso_box, progreso_gallery])
-    btn_G.click(_make_paso_fn("G"), [upload_G]+e1_inputs, [status_EFG, preview_A]).then(
-        ui_refrescar_progreso, [], [progreso_box, progreso_gallery])
-
-    btn_cont_A.click(_make_cont_fn("A"), e1_inputs, [e1_status]).then(
-        ui_refrescar_progreso, [], [progreso_box, progreso_gallery])
-    btn_cont_B.click(_make_cont_fn("B"), e1_inputs, [e1_status]).then(
-        ui_refrescar_progreso, [], [progreso_box, progreso_gallery])
-    btn_cont_C.click(_make_cont_fn("C"), e1_inputs, [e1_status]).then(
-        ui_refrescar_progreso, [], [progreso_box, progreso_gallery])
-    btn_cont_D.click(_make_cont_fn("D"), e1_inputs, [e1_status]).then(
-        ui_refrescar_progreso, [], [progreso_box, progreso_gallery])
-    btn_cont_E.click(_make_cont_fn("E"), e1_inputs, [e1_status]).then(
-        ui_refrescar_progreso, [], [progreso_box, progreso_gallery])
-
-    # Etapa 1: galería visible + regeneración + prompt de A editable
-    def _e1_gal():
-        return _gallery_images(_CUR_VP_DIR) if _CUR_VP_DIR and os.path.isdir(_CUR_VP_DIR) else []
-    def _e1_gal_sel(evt: gr.SelectData):
-        try: return _gallery_images(_CUR_VP_DIR)[evt.index][1]
-        except Exception: return gr.update()
-    def _e1_regen(key, personaje, p_reemplazar, edad, vestuario, planos):
-        return ui_etapa1_paso(key, None, personaje, p_reemplazar, edad, vestuario, planos)[0]
-    demo.load(_e1_gal, [], [e1_live_gallery])
-    progreso_gallery.change(_e1_gal, [], [e1_live_gallery])
-    e1_live_gallery.select(_e1_gal_sel, None, [e1_sel_key])
-    btn_e1_regen.click(_e1_regen, [e1_sel_key] + e1_inputs, [e1_regen_status]).then(
-        ui_refrescar_progreso, [], [progreso_box, progreso_gallery]).then(_e1_gal, [], [e1_live_gallery])
-    e1_a_on.change(e1_prompt_a_set, [e1_a_on, e1_a_txt], [e1_a_msg])
-    e1_a_txt.change(e1_prompt_a_set, [e1_a_on, e1_a_txt], [e1_a_msg])
-    btn_e1_a_load.click(e1_prompt_a_cargar, [personaje, edad, vestuario], [e1_a_txt])
-
-    btn_e1_todo.click(
-        ui_etapa1_todo,
-        e1_inputs + [dq, eq, mq, stA, stE, cfg_v, seed_v],
-        [e1_status, e1_gallery]
-    ).then(ui_refrescar_progreso, [], [progreso_box, progreso_gallery])
-
-    # ── VOZ DEL CONCURSANTE ───────────────────────────────
-    btn_show_voice_state.click(
-        fn=ui_show_voice_state, inputs=[],
-        outputs=[voice_state_box]
-    )
-    btn_voice_state_refresh.click(
-        fn=ui_show_voice_state, inputs=[],
-        outputs=[voice_state_box]
-    )
-
-    # Opción A: subir audio
-    btn_process_contestant.click(
-        fn=ui_upload_contestant_audio,
-        inputs=[contestant_audio_upload],
-        outputs=[contestant_upload_status,
-                 contestant_transcription_box,
-                 contestant_lang_box,
-                 btn_gen_clone_preview]
-    ).then(fn=ui_show_voice_state, inputs=[], outputs=[voice_state_box])
-
-    btn_gen_clone_preview.click(
-        fn=ui_generate_clone_preview,
-        inputs=[contestant_transcription_box, preview_text_clone],
-        outputs=[clone_preview_status, clone_preview_audio]
-    )
-
-    btn_validate_clone.click(
-        fn=ui_validate_contestant_voice,
-        inputs=[],
-        outputs=[voice_validation_final_box]
-    ).then(fn=ui_show_voice_state, inputs=[], outputs=[voice_state_box]).then(
-        fn=ui_refrescar_progreso, inputs=[], outputs=[progreso_box, progreso_gallery])
-
-    # Opción B: VoiceDesign
-    btn_gen_design_preview.click(
-        fn=ui_generate_design_preview,
-        inputs=[design_instruct_box, preview_text_design],
-        outputs=[design_preview_status, design_preview_audio]
-    )
-
-    btn_adopt_design.click(
-        fn=ui_adopt_design_as_ref,
-        inputs=[design_instruct_box],
-        outputs=[design_preview_status, btn_validate_final]
-    ).then(
-        fn=ui_validate_contestant_voice,
-        inputs=[],
-        outputs=[voice_validation_final_box]
-    ).then(fn=ui_show_voice_state, inputs=[], outputs=[voice_state_box]).then(
-        fn=ui_refrescar_progreso, inputs=[], outputs=[progreso_box, progreso_gallery])
-
-    # Validación final (botón grande)
-    btn_validate_final.click(
-        fn=ui_validate_contestant_voice,
-        inputs=[],
-        outputs=[voice_validation_final_box]
-    ).then(fn=ui_show_voice_state, inputs=[], outputs=[voice_state_box]).then(
-        fn=ui_refrescar_progreso, inputs=[], outputs=[progreso_box, progreso_gallery])
-
-    # ── ETAPA 3 GRANULAR ─────────────────────────────────
-    # Selectores LTX (resolución/duración): los de cada etapa y los de «Automatización» se mantienen sincronizados.
-    def _ltx_mk(_k, _n):
-        def _f(v):
-            ltx_cfg_set(_k, v)
-            if _n:
-                return tuple(gr.update(value=v) for _ in range(_n))
-        return _f
-    _LTX_MIR = {"far_res": [far_res_dd, au_far_res], "far_aspect": [far_aspect_dd, au_far_asp],
-                "far_dur": [far_dur_dd, au_far_dur], "song_res": [song_res_dd, au_song_res],
-                "song_aspect": [song_aspect_dd, au_song_asp],
-                "dlg_res": [e2_dlg_res, e4_dlg_res, au_dlg_res], "dlg_aspect": [e2_dlg_asp, e4_dlg_asp, au_dlg_asp]}
-    for _k, _cs in _LTX_MIR.items():
-        for _c in _cs:
-            _o = [x for x in _cs if x is not _c]
-            _ev = _c.input if hasattr(_c, "input") else _c.change
-            _ev(_ltx_mk(_k, len(_o)), [_c], _o or None)
-    btn_song.click(ui_subir_cancion, [song_file], [song_status])
-
-    def _make_gen5s_fn(key):
-        def gen5s_wrapper(personaje, seed_v):
-            return ui_gen_5s_individual(key, personaje, seed_v)
-        return gen5s_wrapper
-
-    btn_gen5s_E.click(_make_gen5s_fn("E"), [personaje, seed_5s],
-                      [clips5s_status, clips5s_gallery]).then(
-        ui_refrescar_progreso, [], [progreso_box, progreso_gallery]).then(_bump, [tick_5s], [tick_5s])
-    btn_gen5s_F.click(_make_gen5s_fn("F"), [personaje, seed_5s],
-                      [clips5s_status, clips5s_gallery]).then(
-        ui_refrescar_progreso, [], [progreso_box, progreso_gallery]).then(_bump, [tick_5s], [tick_5s])
-    btn_gen5s_G.click(_make_gen5s_fn("G"), [personaje, seed_5s],
-                      [clips5s_status, clips5s_gallery]).then(
-        ui_refrescar_progreso, [], [progreso_box, progreso_gallery]).then(_bump, [tick_5s], [tick_5s])
-    btn_gen5s_all.click(ui_gen_5s_todos, [personaje, seed_5s],
-                        [clips5s_status, clips5s_gallery]).then(
-        ui_refrescar_progreso, [], [progreso_box, progreso_gallery]).then(_bump, [tick_5s], [tick_5s])
-
-    # v8: clips EXTRA (E+/F+/G+): un clip adicional por imagen, sin tocar los existentes
-    for _btn, _k in ((btn_gen5s_Ex, "E"), (btn_gen5s_Fx, "F"), (btn_gen5s_Gx, "G")):
-        _btn.click(_make_gen5s_extra_fn(_k), [personaje, seed_5s],
-                   [clips5s_status, clips5s_gallery]).then(
-            ui_refrescar_progreso, [], [progreso_box, progreso_gallery]).then(_bump, [tick_5s], [tick_5s])
-
-    btn_regen5s.click(ui_regen_5s, [tpl_dd, personaje, clip_path_in, seed_regen5s],
-                      [regen5s_status, clip_path_in]).then(_bump, [tick_5s], [tick_5s])
-
-    # v8: lista de clips 5s + añadir clip propio
-    btn_list5s.click(_bump, [tick_5s], [tick_5s])
-    btn_add5s.click(ui_agregar_clip5s, [add5s_key, add5s_file], [clips5s_st2]).then(
-        _bump, [tick_5s], [tick_5s])
-    btn_tl.click(ui_build_tl, [tpl_dd, personaje, intro_seconds], [tl_status, tl_html]).then(
-        ui_refrescar_progreso, [], [progreso_box, progreso_gallery]).then(_bump, [tick_e3], [tick_e3])
-    btn_render3.click(ui_renderizar_cancion, [tpl_dd, personaje],
-                      [e3_status, e3_video]).then(
-        ui_refrescar_progreso, [], [progreso_box, progreso_gallery]).then(_bump, [tick_e3], [tick_e3])
-
-    # ── ETAPA 2 ───────────────────────────────────────────
-    btn_e2.click(
-        fn=ui_etapa2,
-        inputs=[tpl_dd, personaje, historia_box, model_id_e2, fast_mode_e2],
-        outputs=[e2_status, e2_video]
-    ).then(ui_refrescar_progreso, [], [progreso_box, progreso_gallery]).then(_bump, [tick_e2], [tick_e2])
-
-    btn_e2_regen_guion.click(
-        fn=lambda tpl, personaje, historia, mid: ui_generar_solo_guion(
-            "etapa2", tpl, personaje, historia, mid),
-        inputs=[tpl_dd, personaje, historia_box, model_id_e2],
-        outputs=[e2_status, guion_edit_box, etapa_edit_sel]
-    ).then(_bump, [tick_e2], [tick_e2])
-
-    btn_e2_actual.click(
-        fn=ui_etapa2_guion_actual,
-        inputs=[tpl_dd, personaje, historia_box, model_id_e2, fast_mode_e2],
-        outputs=[e2_status, e2_video]
-    ).then(ui_refrescar_progreso, [], [progreso_box, progreso_gallery]).then(_bump, [tick_e2], [tick_e2])
-
-    btn_regen_frag.click(
-        fn=ui_regen_frag,
-        inputs=[tpl_dd, personaje, etapa_sel_e2, frag_idx_n, nuevo_txt],
-        outputs=[regen_frag_st]
-    ).then(_bump, [tick_e2], [tick_e2]).then(_bump, [tick_e4], [tick_e4])
-
-    # ── ETAPA 4 ───────────────────────────────────────────
-    btn_e4.click(
-        fn=ui_etapa4,
-        inputs=[tpl_dd, personaje, model_id_e4, fast_mode_e4],
-        outputs=[e4_status, e4_video]
-    ).then(ui_refrescar_progreso, [], [progreso_box, progreso_gallery]).then(_bump, [tick_e4], [tick_e4])
-
-    btn_e4_regen_guion.click(
-        fn=lambda tpl, personaje, mid: ui_generar_solo_guion(
-            "etapa4", tpl, personaje, "", mid),
-        inputs=[tpl_dd, personaje, model_id_e4],
-        outputs=[e4_status, guion_edit_box, etapa_edit_sel]
-    ).then(_bump, [tick_e4], [tick_e4])
-
-    btn_e4_actual.click(
-        fn=ui_etapa4_guion_actual,
-        inputs=[tpl_dd, personaje, model_id_e4, fast_mode_e4],
-        outputs=[e4_status, e4_video]
-    ).then(ui_refrescar_progreso, [], [progreso_box, progreso_gallery]).then(_bump, [tick_e4], [tick_e4])
-
-    btn_regen_frag_e4.click(
-        fn=ui_regen_frag,
-        inputs=[tpl_dd, personaje, etapa_sel_e4, frag_idx_e4, nuevo_txt_e4],
-        outputs=[regen_frag_st_e4]
-    ).then(_bump, [tick_e2], [tick_e2]).then(_bump, [tick_e4], [tick_e4])
-
-    btn_ver_guion.click(fn=ui_ver_guion_json, inputs=[], outputs=[guion_json_box])
-
-    # ── RENDER FINAL ──────────────────────────────────────
-    btn_final.click(
-        fn=ui_render_final,
-        inputs=[tpl_dd, etapa2_on, etapa4_on],
-        outputs=[final_status, final_video]
-    ).then(ui_refrescar_progreso, [], [progreso_box, progreso_gallery])
-
-    # ── UTILIDADES ────────────────────────────────────────
-    btn_estado.click(fn=ui_ver_estado, inputs=[], outputs=[util_status])
-    btn_dataset.click(fn=ui_publicar_dataset, inputs=[], outputs=[util_status])
-
-    # ══════════════════════════════════════════════════════
-    # v7 — WIRING NUEVO
-    # ══════════════════════════════════════════════════════
-    # Diagnostico del entorno LTX
-    btn_ltx_check.click(ui_probar_entorno_ltx, [], [ltx_check_status])
-
-    # Preview con imagenes + Continuar con lipsync (E2)
-    _e2_in = [tpl_dd, personaje, historia_box, model_id_e2, fast_mode_e2]
-    btn_e2_preview.click(ui_etapa2_preview, _e2_in, [e2_status, e2_preview_video]).then(
-        ui_refrescar_progreso, [], [progreso_box, progreso_gallery]).then(
-        _bump, [tick_e2], [tick_e2])
-    btn_e2_continuar.click(ui_etapa2_guion_actual, _e2_in, [e2_status, e2_video]).then(
-        ui_refrescar_progreso, [], [progreso_box, progreso_gallery]).then(
-        _bump, [tick_e2], [tick_e2])
-
-    # Preview con imagenes + Continuar con lipsync (E4)
-    _e4_in = [tpl_dd, personaje, model_id_e4, fast_mode_e4]
-    btn_e4_preview.click(ui_etapa4_preview, _e4_in, [e4_status, e4_preview_video]).then(
-        ui_refrescar_progreso, [], [progreso_box, progreso_gallery]).then(
-        _bump, [tick_e4], [tick_e4])
-    btn_e4_continuar.click(ui_etapa4_guion_actual, _e4_in, [e4_status, e4_video]).then(
-        ui_refrescar_progreso, [], [progreso_box, progreso_gallery]).then(
-        _bump, [tick_e4], [tick_e4])
-
-    # Refresco manual de los timelines por fragmentos
-    btn_tl_e2.click(_bump, [tick_e2], [tick_e2])
-    btn_tl_e4.click(_bump, [tick_e4], [tick_e4])
-    btn_tl_frag.click(_bump, [tick_e3], [tick_e3])
-
-    # Automatizacion
-    btn_auto_todo.click(
-        ui_automatizar,
-        [tpl_dd, personaje, historia_box, model_id_e2, model_id_e4, fast_mode_e2, fast_mode_e4,
-         auto_e2, auto_e3, auto_e4, auto_modo_dialogo, auto_modo_guion,
-         auto_reconstruir_tl, auto_render_final],
-        [auto_status, auto_video]
-    ).then(ui_refrescar_progreso, [], [progreso_box, progreso_gallery]).then(
-        _bump3, [tick_e2, tick_e3, tick_e4], [tick_e2, tick_e3, tick_e4])
-    btn_auto_e2e4.click(
-        ui_auto_e2_e4,
-        [tpl_dd, personaje, historia_box, model_id_e2, model_id_e4, fast_mode_e2, fast_mode_e4,
-         auto_modo_dialogo, auto_modo_guion, auto_render_final],
-        [auto_status, auto_video]
-    ).then(ui_refrescar_progreso, [], [progreso_box, progreso_gallery]).then(
-        _bump3, [tick_e2, tick_e3, tick_e4], [tick_e2, tick_e3, tick_e4])
-    btn_auto_cancion.click(
-        ui_auto_solo_cancion,
-        [tpl_dd, personaje, auto_reconstruir_tl],
-        [auto_status, auto_video]
-    ).then(ui_refrescar_progreso, [], [progreso_box, progreso_gallery]).then(
-        _bump3, [tick_e2, tick_e3, tick_e4], [tick_e2, tick_e3, tick_e4])
-
-    # ── v8: contexto de guiones (E4 y Automatización) ──────
-    ctx_e4_box.change(fn=_ctx_setter("e4_ui"), inputs=[ctx_e4_box], outputs=None,
-                      queue=False, show_progress="hidden", api_name=False)
-    auto_ctx_e2.change(fn=_ctx_setter("e2_auto"), inputs=[auto_ctx_e2], outputs=None,
-                       queue=False, show_progress="hidden", api_name=False)
-    auto_ctx_e4.change(fn=_ctx_setter("e4_auto"), inputs=[auto_ctx_e4], outputs=None,
-                       queue=False, show_progress="hidden", api_name=False)
-    demo.load(fn=_ctx_cargar, inputs=[], outputs=[ctx_e4_box, auto_ctx_e2, auto_ctx_e4],
-              show_progress="hidden", api_name=False)
-    # ── Logs (auto-refresh cada 2.5s) ─────────────────────
-    timer.tick(fn=lambda: tail_log(12000), inputs=[], outputs=[logs_box])
-
-
-# ════════════════════════════════════════════════════════════════
-# LAUNCH — CSS y theme van aquí en Gradio 6
-# ════════════════════════════════════════════════════════════════
-demo.queue(max_size=10).launch(share=True, show_error=True)
+tpl_dd = combo("📁 Plantilla activa", [], value=_CUR_TPL or "")
+new_tpl_box = text("Nueva plantilla", value="Mi Plantilla")
+new_tpl_style = dd("Estilo de plantilla",
+                   [("Got Talent (actual)", "got_talent"),
+                    ("La Voz (giros de jueces)", "la_voz")], value="got_talent")
+btn_crear_tpl = btn("➕ Crear", primary=True)
+btn_refresh_tpl = btn("🔄")
+
+personaje = dd("🎭 Concursante", list(PERSONAJE_OPCIONES.keys()), value="Mujer")
+p_reemplazar = dd("🔄 Reemplazar en plantilla", list(PERSONAJE_OPCIONES.keys()), value="Mujer")
+btn_nuevo_video = btn("🎬 Crear NUEVO video", primary=True)
+
+status_main = out("Estado", lines=1)
+video_dir_box = out("Directorio", lines=1)
+set_value(video_dir_box, _CUR_VP_DIR)
+
+_tpl_top = col(tpl_dd, row(new_tpl_box, new_tpl_style, btn_crear_tpl, btn_refresh_tpl))
+_demo_top = col(personaje, p_reemplazar, btn_nuevo_video)
+
+# ═══════════════════════════════════════════════════════════════
+# PESTAÑA: REANUDAR VIDEO EXISTENTE
+# ═══════════════════════════════════════════════════════════════
+video_selector = combo("📂 Videos disponibles", [])
+btn_cargar = btn("▶️ Cargar", primary=True)
+btn_refprog = btn("🔄 Refrescar")
+btn_listar = btn("📋 Listar")
+progreso_box = out("Estado del proyecto", lines=18)
+progreso_gallery = gallery(cols=4, on_pick=None)
+video_activo_label = out("Video activo", lines=1)
+set_value(video_activo_label, os.path.basename(_CUR_VP_DIR) if _CUR_VP_DIR else "Ninguno")
+btn_abrir = btn("📁 Ruta")
+ruta_label = out("Ruta completa", lines=1)
+set_value(ruta_label, _CUR_VP_DIR)
+
+def _e1_gal_items():
+    return _gallery_images(_CUR_VP_DIR) if _CUR_VP_DIR and os.path.isdir(_CUR_VP_DIR) else []
+
+def _after_progreso():
+    prog, gal = ui_refrescar_progreso()
+    set_value(progreso_box, prog)
+    progreso_gallery.refresh(gal)
+    set_value(video_activo_label, os.path.basename(_CUR_VP_DIR) if _CUR_VP_DIR else "Ninguno")
+    set_value(ruta_label, _CUR_VP_DIR)
+
+def _after_scan():
+    try:
+        prog, gal, sel, ruta, ch = ui_scan_ultimo_video()
+        set_value(progreso_box, prog); progreso_gallery.refresh(gal)
+        set_value(video_activo_label, os.path.basename(sel) if sel else "Ninguno")
+        set_value(ruta_label, ruta)
+        _vid_refresh((ch, sel))
+        for t in _TICKS.values():
+            t.refresh()
+    except Exception as e:
+        set_value(progreso_box, f"❌ {e}")
+
+tab_reanudar = col(
+    row(video_selector, btn_cargar, btn_refprog, btn_listar),
+    progreso_box,
+    progreso_gallery.box,
+    row(video_activo_label, btn_abrir),
+    ruta_label,
+)
+
+# ═══════════════════════════════════════════════════════════════
+# PESTAÑA: ASSETS DE PLANTILLA (JUECES INDEPENDIENTES)
+# ═══════════════════════════════════════════════════════════════
+_J_IMG, _J_AUD = {}, {}
+_juez_cols = []
+for _j in range(1, 5):
+    _J_IMG[_j] = upload("Imagen", accept=".png,.jpg,.jpeg")
+    _J_AUD[_j] = upload("Audio(s)", accept=".wav,.mp3,.m4a", multiple=True)
+    _juez_cols.append(col(L(f"**Juez {_j}**"), _J_IMG[_j], _J_AUD[_j]))
+
+esc_cercano = upload("plano_cercano.png", accept=".png,.jpg")
+escs_lejanos = upload("planos_lejanos 1..3", accept=".png,.jpg", multiple=True)
+esc_closeup = upload("plano_closeup.png (referencia de D con H3)", accept=".png,.jpg")
+reac1 = upload("Reacciones 1ª mitad", accept=".mp4", multiple=True)
+reac2 = upload("Reacciones 2ª mitad", accept=".mp4", multiple=True)
+
+_LV_UP = {}
+_lv_rows = []
+for _j in range(1, 5):
+    _cells = [L(f"**Juez {_j}**")]
+    for _st, _lbl in (("a", "Antes de girarse"), ("g", "Girándose (obligatorio)"), ("d", "Ya girado")):
+        _LV_UP[( _j, _st)] = upload(_lbl, accept=".mp4", multiple=True)
+        _cells.append(_LV_UP[(_j, _st)])
+    _lv_rows.append(row(*_cells))
+
+btn_assets = btn("💾 Guardar TODOS los assets")
+btn_transcribe_judges = btn("🗣️ Transcribir audios de jueces ahora")
+assets_status = out("Estado assets/transcripción", lines=8)
+
+tab_assets = col(
+    L("### 👨‍⚖️ Jueces — Imagen + Audio(s) por separado"),
+    md("⚠️ **Al subir audios de jueces, la transcripción previa se borra** "
+       "(se re-transcribirá automáticamente al ejecutar Etapa 2/4 o usando el botón de abajo)."),
+    row(*_juez_cols),
+    md("---"),
+    row(esc_cercano, escs_lejanos, esc_closeup),
+    row(reac1, reac2),
+    accordion("🎤 Reacciones La Voz por juez (solo plantillas La Voz)",
+              md("Sube clips separados por juez y estado. Cada juez necesita al menos un clip «Girando»."),
+              *_lv_rows, open=False),
+    row(btn_assets, btn_transcribe_judges),
+    assets_status,
+)
+
+# ═══════════════════════════════════════════════════════════════
+# PESTAÑA: ETAPA 1 — IMÁGENES A→G
+# ═══════════════════════════════════════════════════════════════
+e1_live_gallery = gallery(cols=6, thumb=260, on_pick=None, pick_label="✔️ Usar")
+e1_sel_key = radio("Imagen seleccionada", ["A", "B", "C", "D", "E", "F", "G"], value="A")
+btn_e1_regen = btn("🔁 Regenerar seleccionada", primary=True)
+e1_regen_status = out("Estado regeneración", lines=2)
+
+def _e1_pick(key):
+    if key in ("A", "B", "C", "D", "E", "F", "G"):
+        e1_sel_key.value = key
+e1_live_gallery.on_pick = _e1_pick
+e1_live_gallery.pick_label = "✔️ Usar"
+
+e1_a_on = chk("Usar mi prompt de A", value=False)
+e1_a_txt = text("Prompt de A (editable)", rows=6)
+btn_e1_a_load = btn("📥 Cargar prompt automático actual")
+e1_a_msg = md()
+
+img_engine_rd = radio("🖼️ Motor de imagen", list(IMG_ENGINE_LABELS.values()),
+                      value=IMG_ENGINE_LABELS[globals().get("IMG_ENGINE", "h3")])
+img_res_rd = radio("📐 Resolución (H3-Image)", ["2K", "4K"],
+                   value=globals().get("IMG_RES", "2K"))
+img_speed_rd = radio("⚡ Velocidad (H3-Image)",
+                     ["Turbo 2 pasos", "Balanced 4 pasos", "Quality 6 pasos"],
+                     value={2: "Turbo 2 pasos", 4: "Balanced 4 pasos", 6: "Quality 6 pasos"}[globals().get("IMG_SPEED", 2)])
+img_engine_msg = md()
+
+edad = num("Edad", value=28)
+vestuario = text("Vestuario", value="vestido elegante de gala")
+planos = radio("Planos lejanos", [1, 2, 3], value=2)
+dq = combo("Diffusion quant", list(QWEN_IMAGE_DIFFUSION_QUANTS.keys()),
+           value=list(QWEN_IMAGE_DIFFUSION_QUANTS.keys())[3])
+eq = combo("Encoder quant", list(QWEN_VL_ENCODERS.keys()),
+           value=list(QWEN_VL_ENCODERS.keys())[0])
+mq = combo("mmproj quant", list(QWEN_VL_MMPROJ.keys()),
+           value=list(QWEN_VL_MMPROJ.keys())[0])
+stA = slider("Steps A", 5, 40, 18)
+stE = slider("Steps edit", 5, 40, 18)
+cfg_v = slider("CFG", 1.0, 10.0, 6.0, step=0.5)
+seed_v = num("Seed (-1=random)", value=-1)
+
+_E1_KEYS = ["A", "B", "C", "D", "E", "F", "G"]
+_E1_UPLOAD, _E1_BTN, _E1_CONT, _E1_STATUS, _E1_PREV = {}, {}, {}, {}, {}
+_e1_pasos = []
+_pasos_md = {
+    "A": "### 🔑 PASO A — Imagen Base",
+    "B": "### 🔑 PASO B — Cuerpo Completo",
+    "C": "### PASO C — Plano Cercano en Escenario",
+    "D": "### PASO D — Close-up",
+}
+for _k in _E1_KEYS:
+    _E1_UPLOAD[_k] = upload(f"📤 Subir {_k}", accept=".png,.jpg,.jpeg")
+    _E1_BTN[_k] = btn(f"▶️ Generar/Subir {_k}", primary=True)
+    _E1_CONT[_k] = btn(f"⏩ Continuar desde {_k}")
+    _E1_STATUS[_k] = out(f"Estado {_k}", lines=2)
+    _E1_PREV[_k] = img_w()
+    fila = row(_E1_UPLOAD[_k], _E1_BTN[_k], _E1_CONT[_k]) if _k in "ABCDE" \
+        else row(_E1_UPLOAD[_k], _E1_BTN[_k])
+    _e1_pasos.append(col(md(_pasos_md.get(_k, "### PASOS E/F/G — Planos Lejanos")),
+                         fila, _E1_STATUS[_k], _E1_PREV[_k]))
+    if _k == "D":
+        _e1_pasos.append(md("---"))
+
+btn_e1_todo = btn("▶️ EJECUTAR ETAPA 1 COMPLETA", primary=True)
+e1_status = out("Estado Etapa 1", lines=2)
+e1_gallery = gallery(cols=4, thumb=280)
+
+tab_e1 = col(
+    L("🖼️ Imágenes generadas — pulsa «✔️ Usar» bajo una miniatura para seleccionarla"),
+    e1_live_gallery.box,
+    row(e1_sel_key, btn_e1_regen),
+    e1_regen_status,
+    accordion("✏️ Prompt de A (opcional — 2ª opción al método automático)",
+              md("Con H3-Image, A es la imagen maestra (plano cercano + cuerpo completo) y B no se genera. "
+                 "Si activas la casilla, A usa TU texto tal cual."),
+              e1_a_on, e1_a_txt, row(btn_e1_a_load, e1_a_msg), open=False),
+    L("### ⚙️ Parámetros"),
+    row(img_engine_rd, img_res_rd, img_speed_rd),
+    img_engine_msg,
+    row(edad, vestuario, planos),
+    row(dq, eq, mq),
+    row(stA, stE, cfg_v, seed_v),
+    md("---"),
+    *_e1_pasos,
+    md("---"),
+    md("### 🚀 MODO RÁPIDO: Ejecutar Etapa 1 Completa"),
+    btn_e1_todo,
+    e1_status,
+    e1_gallery.box,
+)
+
+# ═══════════════════════════════════════════════════════════════
+# PESTAÑA: MODELOS LTX (Wan2GP)
+# ═══════════════════════════════════════════════════════════════
+ltx_engine_rd = radio("🎞️ Motor LTX a usar", list(LTX_ENGINE_LABELS.values()),
+                       value=LTX_ENGINE_LABELS[globals().get("LTX_ENGINE", "2.5")])
+ltx_engine_msg = md()
+ltx_preset_dd = dd("Preset", list(LTX23_PRESETS.keys()), value=DEFAULT_LTX23_PRESET)
+btn_ltx_dl = btn("⬇️ Descargar e inicializar LTX")
+ltx_status = out("Estado LTX", lines=7)
+btn_ltx_check = btn("🧪 Probar entorno LTX (diagnóstico lipsync)")
+ltx_check_status = out("Diagnóstico entorno LTX", lines=4)
+
+tab_ltx = col(
+    ltx_engine_rd, ltx_engine_msg, ltx_preset_dd,
+    md("\n".join(f"- **{k}**: {v['desc']}" for k, v in LTX23_PRESETS.items())),
+    btn_ltx_dl, ltx_status, btn_ltx_check, ltx_check_status,
+)
+
+# ═══════════════════════════════════════════════════════════════
+# PESTAÑA: VOZ DEL CONCURSANTE
+# ═══════════════════════════════════════════════════════════════
+voice_state_box = out("📊 Estado actual de la voz", lines=5)
+set_value(voice_state_box, ui_show_voice_state())
+btn_show_voice_state = btn("🔄 Actualizar estado de voz")
+
+contestant_audio_upload = upload("🎵 Audio del concursante",
+                                 accept=".wav,.mp3,.m4a,.flac,.ogg")
+btn_process_contestant = btn("⚙️ Procesar y transcribir", primary=True)
+contestant_upload_status = out("Estado del procesamiento", lines=5)
+contestant_transcription_box = text("📝 Transcripción detectada (editable)", rows=3)
+contestant_lang_box = out("Idioma", lines=1)
+preview_text_clone = text("Texto para el preview", value=PREVIEW_TEXT_ES, rows=2)
+btn_gen_clone_preview = btn("▶️ Generar preview clonado", primary=True)
+btn_validate_clone = btn("✅ Validar esta voz para el guion", primary=True)
+clone_preview_status = out("Estado del preview", lines=3)
+clone_preview_audio = audio_w()
+
+design_instruct_box = text("✏️ Descripción de la voz (en inglés para mejores resultados)", rows=3,
+                          placeholder="A young female, cheerful, speaking clearly with natural warmth, Spanish speaking")
+preview_text_design = text("Texto para el preview", value=PREVIEW_TEXT_ES, rows=2)
+btn_gen_design_preview = btn("▶️ Generar preview VoiceDesign", primary=True)
+btn_adopt_design = btn("✅ Usar esta voz como referencia y validar", primary=True)
+design_preview_status = out("Estado del diseño", lines=4)
+design_preview_audio = audio_w()
+
+btn_validate_final = btn("✅ CONFIRMAR voz como lista para el guion", primary=True)
+btn_voice_state_refresh = btn("🔄 Refrescar estado")
+voice_validation_final_box = out("✅ Estado de validación final", lines=4)
+
+_opA = col(
+    md("Sube un audio claro de **mínimo 3 segundos**. Se transcribirá automáticamente "
+       "para mejorar la calidad de clonación."),
+    row(contestant_audio_upload, btn_process_contestant),
+    contestant_upload_status,
+    row(contestant_transcription_box, contestant_lang_box),
+    md("#### 🔊 Preview de clonación — valida antes de comprometerte"),
+    preview_text_clone,
+    row(btn_gen_clone_preview, btn_validate_clone),
+    clone_preview_status,
+    clone_preview_audio,
+)
+_opB = col(
+    md("Describe la voz que quieres. Se generará una **muestra de audio**. "
+       "Si te gusta, la adoptamos como referencia y el guion completo usará "
+       "**clonación** de esa voz para consistencia máxima."),
+    md("**Ejemplos de descripción:**\n"
+       "- `A young female, cheerful, singing naturally, Spanish speaking`\n"
+       "- `A teenage girl, shy but expressive, soft and emotional, Spanish`\n"
+       "- `A mature woman, warm and determined, clear pronunciation, Spanish`\n"
+       "- `A young male, confident, energetic, moderate pitch, Spanish`"),
+    design_instruct_box,
+    preview_text_design,
+    row(btn_gen_design_preview, btn_adopt_design),
+    design_preview_status,
+    design_preview_audio,
+    md("ℹ️ Al pulsar **'Usar esta voz como referencia'**, el audio del preview se convierte "
+       "en la referencia de clonación. A partir de ese momento, el guion completo clona esa voz."),
+)
+tab_voz = col(
+    W.HTML('''<div style="background:linear-gradient(135deg,#1a1a2e,#16213e);
+        border:2px solid #6a11cb;border-radius:12px;padding:14px;margin-bottom:10px;">
+        <p style="color:#b0b8ff;margin:0;font-size:0.95em;">
+        ✨ <b>Pipeline de voz consistente:</b> Cualquier voz que configures aquí
+        se usará mediante <b>clonación</b> en TODOS los fragmentos del guion
+        (tanto Etapa 2 como Etapa 4), garantizando consistencia total.
+        </p></div>'''),
+    voice_state_box,
+    btn_show_voice_state,
+    tabs(("🎤 Opción A — Subir mi audio (clonación directa)", _opA),
+         ("🎨 Opción B — Diseñar voz (VoiceDesign → Referencia)", _opB)),
+    md("---"),
+    row(btn_validate_final, btn_voice_state_refresh),
+    voice_validation_final_box,
+)
+
+# ═══════════════════════════════════════════════════════════════
+# LISTAS DINÁMICAS (timelines y clips 5s) — se reconstruyen al
+# pulsar «Actualizar» o al terminar una regeneración.
+# ═══════════════════════════════════════════════════════════════
+def _make_dialog_timeline(etapa, status_box):
+    """Timeline de fragmentos de diálogo con casilla «Elegir», clip y regeneración."""
+    def _builder():
+        data = ui_filas_timeline_dialogo(etapa)
+        kids = [md(data["msg"])]
+        chks = []
+        for r in data["rows"]:
+            c = chk("Elegir")
+            chks.append((r["idx"], c))
+            media = video_w(r["video"]) if r["video"] else (
+                audio_w(r["audio"]) if r["audio"] else md("—"))
+            b = btn("🔄 Regenerar lipsync (LTX)", small=True)
+            bind(b, lambda et=etapa, i=r["idx"]:
+                    ui_regen_clip_dialogo(et, i, _tpl_val(), personaje.value),
+                 outputs=[status_box], after=[lambda: refresher.refresh()])
+            kids.append(row(col(c), col(md(r["md"])), col(media), col(b),
+                            weights=[1, 5, 3, 2]))
+        if chks:
+            def _mark(v):
+                for _i, c in chks:
+                    c.value = v
+            b_all = btn("☑️ Marcar todos", small=True)
+            b_none = btn("⬜ Desmarcar todos", small=True)
+            b_go = btn("🔄 Regenerar seleccionados (LTX)")
+            b_all.on_click(lambda _e: _mark(True))
+            b_none.on_click(lambda _e: _mark(False))
+
+            def _lote():
+                sel = [i for i, c in chks if c.value]
+                yield from _regen_lote(
+                    sel,
+                    lambda i: ui_regen_clip_dialogo(etapa, i, _tpl_val(), personaje.value),
+                    lambda i: f"fragmento #{int(i):02d}")
+            bind(b_go, _lote, outputs=[status_box], after=[lambda: refresher.refresh()])
+            kids.append(row(b_all, b_none, b_go))
+        return kids
+    refresher = Refresher(_builder)
+    return refresher
+
+def _make_song_timeline(status_box):
+    """Timeline de la canción: clips lipsync con regeneración individual y por lote."""
+    def _builder():
+        data = ui_filas_timeline_cancion()
+        kids = [md(data["msg"])]
+        chks = []
+        for r in data["rows"]:
+            if not r["lipsync"]:
+                kids.append(md(r["md"]))
+                continue
+            c = chk("Elegir")
+            chks.append((r["clip_id"], c))
+            b = btn("🔄 Regenerar lipsync (LTX)", small=True)
+            bind(b, lambda cid=r["clip_id"]:
+                    ui_regen_clip_cancion(cid, _tpl_val(), personaje.value),
+                 outputs=[status_box], after=[lambda: refresher.refresh()])
+            kids.append(row(col(c), col(md(r["md"])), col(video_w(r["video"])), col(b),
+                            weights=[1, 5, 3, 2]))
+        if chks:
+            def _mark(v):
+                for _i, c in chks:
+                    c.value = v
+            b_all = btn("☑️ Marcar todos", small=True)
+            b_none = btn("⬜ Desmarcar todos", small=True)
+            b_go = btn("🔄 Regenerar seleccionados (LTX)")
+            b_all.on_click(lambda _e: _mark(True))
+            b_none.on_click(lambda _e: _mark(False))
+
+            def _lote():
+                sel = [cid for cid, c in chks if c.value]
+                yield from _regen_lote(
+                    sel,
+                    lambda cid: ui_regen_clip_cancion(cid, _tpl_val(), personaje.value),
+                    lambda cid: f"clip {cid}")
+            bind(b_go, _lote, outputs=[status_box], after=[lambda: refresher.refresh()])
+            kids.append(row(b_all, b_none, b_go))
+        return kids
+    refresher = Refresher(_builder)
+    return refresher
+
+def _make_clips5s_panel(status_box):
+    """Lista de clips 5s lejanos: ver, regenerar (LTX) o reemplazar por un clip propio."""
+    def _builder():
+        data = ui_filas_clips5s()
+        kids = [md(data["msg"])]
+        for r in data["rows"]:
+            up = upload("Reemplazar con un clip de mi PC",
+                        accept=".mp4,.mov,.webm,.mkv,.avi")
+            b_regen = btn("🔄 Regenerar (LTX)", small=True)
+            b_up = btn("📤 Usar mi clip", small=True)
+            bind(b_regen, lambda p=r["path"]:
+                    ui_regen_clip5s_fila(p, personaje.value, seed_5s.value),
+                 outputs=[status_box], after=[lambda: refresher.refresh()])
+            bind(b_up, lambda p=r["path"]:
+                    ui_reemplazar_clip5s(p, upload_first(up)),
+                 outputs=[status_box], after=[lambda: refresher.refresh()])
+            kids.append(row(col(md(r["md"]), up), col(video_w(r["path"])),
+                            col(b_regen, b_up), weights=[4, 3, 2]))
+        return kids
+    refresher = Refresher(_builder)
+    return refresher
+
+# ═══════════════════════════════════════════════════════════════
+# PESTAÑA: ETAPA 3 — CANCIÓN
+# ═══════════════════════════════════════════════════════════════
+song_file = upload("Audio canción", accept=".wav,.mp3,.m4a,.flac")
+intro_seconds = num("Segundos iniciales de reacciones (La Voz)", value=30,
+                    minimum=0, maximum=120)
+btn_song = btn("💾 Guardar canción")
+song_status = out("Estado canción", lines=2)
+
+far_res_dd = dd("📐 Resolución clips lejanos", LTX_RES_CHOICES, value=LTX_UI_CFG["far_res"])
+far_aspect_dd = dd("📏 Aspect ratio (lejanos)", LTX_ASPECT_CHOICES, value=LTX_UI_CFG["far_aspect"])
+far_dur_dd = dd("⏱️ Duración del fragmento", ["2s", "3s", "5s"],
+               value=f"{int(LTX_UI_CFG['far_dur'])}s")
+seed_5s = num("Seed", value=-1)
+btn_gen5s_E = btn("▶️ Clip E", primary=True)
+btn_gen5s_F = btn("▶️ Clip F", primary=True)
+btn_gen5s_G = btn("▶️ Clip G", primary=True)
+btn_gen5s_all = btn("🚀 Todos los clips 5s")
+btn_gen5s_Ex = btn("➕ Clip E+ (otro de E)")
+btn_gen5s_Fx = btn("➕ Clip F+ (otro de F)")
+btn_gen5s_Gx = btn("➕ Clip G+ (otro de G)")
+clips5s_status = out("Estado clips 5s", lines=2)
+clips5s_gallery = gallery(cols=3, thumb=260)
+
+clip_path_in = text("Ruta del clip")
+seed_regen5s = num("Seed", value=-1)
+btn_regen5s = btn("🔄 Regenerar")
+regen5s_status = out("Estado", lines=2)
+
+btn_list5s = btn("🔄 Actualizar lista de clips 5s")
+clips5s_st2 = out("Estado (clips 5s)", lines=2)
+_TICKS["c5s"] = _make_clips5s_panel(clips5s_st2)
+add5s_key = radio("Imagen/plano", ["E", "F", "G"], value="E")
+add5s_file = upload("Video del PC", accept=".mp4,.mov,.webm,.mkv,.avi")
+btn_add5s = btn("📤 Añadir clip")
+
+btn_tl = btn("📊 Construir timeline")
+tl_status = out("Estado timeline", lines=2)
+tl_html = W.HTML("<div style='background:#1a1a1a;border:1px solid #444;"
+                 "border-radius:8px;padding:8px;min-height:50px;"
+                 "color:#aaa;font-family:monospace;'>Timeline aparecerá aquí.</div>")
+
+btn_tl_frag = btn("🔄 Actualizar fragmentos")
+regen_tl_st_e3 = out("Estado de regeneración (canción)", lines=2)
+_TICKS["e3"] = _make_song_timeline(regen_tl_st_e3)
+
+song_res_dd = dd("📐 Resolución lipsync canción", LTX_RES_CHOICES, value=LTX_UI_CFG["song_res"])
+song_aspect_dd = dd("📏 Aspect ratio (canción)", LTX_ASPECT_CHOICES, value=LTX_UI_CFG["song_aspect"])
+btn_render3 = btn("▶️ Renderizar Etapa 3", primary=True)
+e3_status = out("Estado Etapa 3", lines=2)
+e3_video = video_w()
+
+tab_e3 = col(
+    row(song_file, intro_seconds, btn_song),
+    song_status,
+    L("### 🎬 PASO 3.1 — Clips 5s (validación individual)"),
+    row(far_res_dd, far_aspect_dd, far_dur_dd),
+    row(seed_5s, btn_gen5s_E, btn_gen5s_F, btn_gen5s_G, btn_gen5s_all),
+    row(btn_gen5s_Ex, btn_gen5s_Fx, btn_gen5s_Gx),
+    clips5s_status,
+    clips5s_gallery.box,
+    accordion("🔄 Regenerar clip 5s específico",
+               row(clip_path_in, seed_regen5s, btn_regen5s), regen5s_status, open=False),
+    accordion("🎞️ Clips 5s lejanos — ver, regenerar y subir los tuyos",
+               md("Cada clip muestra su video, **🔄 Regenerar (LTX)** (con la seed de arriba; si LTX falla "
+                  "se conserva el anterior) y **📤 Usar mi clip** para reemplazarlo por un video de tu PC "
+                  "(se convierte a 1152x704, 24 fps, sin audio, 5 s). El resto del pipeline no cambia."),
+               row(btn_list5s, clips5s_st2),
+               _TICKS["c5s"],
+               md("**➕ Añadir un clip nuevo desde mi PC** (como extra para la distribución):"),
+               row(add5s_key, add5s_file, btn_add5s), open=False),
+    build_reacciones_gen_ui(tpl_dd, _tpl_val),
+    L("### 📊 PASO 3.2 — Timeline"),
+    btn_tl, tl_status, tl_html,
+    L("### 🧩 Timeline por fragmentos (regenerar lipsync clip a clip)"),
+    md("Cada clip lipsync muestra su video y un botón **🔄 Regenerar lipsync (LTX)** que rehace "
+       "solo ese tramo con seed nueva (si LTX falla se conserva el anterior). "
+       "Al pulsar «Renderizar Etapa 3», los lipsync ya hechos se reutilizan."),
+    row(btn_tl_frag, regen_tl_st_e3),
+    _TICKS["e3"],
+    L("### 🎤 Resolución de los clips lipsync de la canción"),
+    row(song_res_dd, song_aspect_dd),
+    L("### ▶️ PASO 3.3 — Renderizar"),
+    btn_render3, e3_status, e3_video,
+)
+
+# ═══════════════════════════════════════════════════════════════
+# PESTAÑA: ETAPA 2 — DIÁLOGOS INICIALES
+# ═══════════════════════════════════════════════════════════════
+e2_dlg_res = dd("📐 Resolución lipsync diálogos", LTX_RES_CHOICES, value=LTX_UI_CFG["dlg_res"])
+e2_dlg_asp = dd("📏 Aspect ratio (diálogos)", LTX_ASPECT_CHOICES, value=LTX_UI_CFG["dlg_aspect"])
+historia_box = text("Historia personal del concursante", rows=4,
+                    placeholder="Ej: 'Perdió su trabajo, cuida a sus hijos sola, "
+                                "la música es su única salida...'")
+model_id_e2 = combo("Modelo xKiro para guion", list(XKIRO_MODEL_OPTIONS.values()),
+                   value=DEFAULT_XKIRO_TEXT_MODEL_ID)
+fast_mode_e2 = chk("Fast Mode TTS (sin transcripción ref)")
+btn_e2_regen_guion = btn("📝 Generar solo guion (sin TTS)")
+btn_e2_actual = btn("⏯️ Generar Etapa 2 con guion actual", primary=True)
+btn_e2 = btn("▶️ Ejecutar completa (guion NUEVO + TTS + video)")
+btn_e2_preview = btn("🖼️ Preview con imágenes (audio + imagen, sin lipsync)")
+btn_e2_continuar = btn("🎬 Continuar con lipsync (usa guion y audios del preview)", primary=True)
+e2_status = out("Estado Etapa 2", lines=3)
+e2_preview_video = video_w()
+e2_video = video_w()
+
+btn_tl_e2 = btn("🔄 Actualizar timeline E2")
+regen_tl_st_e2 = out("Estado de regeneración (E2)", lines=2)
+_TICKS["e2"] = _make_dialog_timeline("etapa2", regen_tl_st_e2)
+
+etapa_sel_e2 = dd("Etapa", ["etapa2", "etapa4"], value="etapa2")
+frag_idx_n = num("Índice fragmento (0-based)", value=0)
+nuevo_txt = text("Nuevo texto (vacío=usar original)", rows=3)
+btn_regen_frag = btn("🔄 Regenerar fragmento")
+regen_frag_st = out("Estado", lines=2)
+
+btn_ver_guion = btn("📄 Ver guion JSON (E2 + E4)")
+guion_json_box = code("Guion JSON", rows=20)
+
+etapa_edit_sel = dd("Etapa a editar", ["etapa2", "etapa4"], value="etapa2")
+btn_cargar_guion_edit = btn("📥 Cargar guion actual")
+guion_edit_box = code("Guion JSON editable", rows=25)
+btn_guardar_guion_edit = btn("💾 Guardar guion editado", primary=True)
+guion_edit_status = out("Estado", lines=2)
+
+tab_e2 = col(
+    W.HTML('''<div style="background:#0d2137;border-left:4px solid #2575fc;
+        padding:10px;border-radius:6px;margin-bottom:12px;">
+        <p style="color:#7eb8f7;margin:0;font-size:0.9em;">
+        🎙️ <b>Requiere voz del concursante validada</b> (sección de arriba).<br>
+        Los jueces usarán sus audios de plantilla (auto-transcritos).<br>
+        Si no hay audio de juez, se aplica VoiceDesign fallback automático.
+        </p></div>'''),
+    row(e2_dlg_res, e2_dlg_asp),
+    historia_box,
+    row(model_id_e2, fast_mode_e2),
+    row(btn_e2_regen_guion, btn_e2_actual, btn_e2),
+    row(btn_e2_preview, btn_e2_continuar),
+    e2_status,
+    e2_preview_video,
+    e2_video,
+    L("### 🧩 Timeline de fragmentos — Etapa 2"),
+    md("Cada fragmento muestra su estado y su clip. **🔄 Regenerar lipsync** rehace solo el clip LTX "
+       "de ese fragmento (reutiliza su audio) y reensambla el video de la etapa."),
+    row(btn_tl_e2, regen_tl_st_e2),
+    _TICKS["e2"],
+    accordion("🔄 Regenerar fragmento individual (E2)",
+               row(etapa_sel_e2, frag_idx_n), nuevo_txt, btn_regen_frag, regen_frag_st, open=False),
+    btn_ver_guion, guion_json_box,
+    accordion("✏️ EDITAR GUION MANUALMENTE",
+               md("Edita el JSON directamente. Cambia textos, emociones o duraciones.\n"
+                  "Al guardar, pulsa **'⏯️ Generar Etapa con guion actual'** para usar "
+                  "**este guion editado** (no se llama a la IA).\n"
+                  "⚠ 'Ejecutar completa' genera un guion NUEVO (el anterior queda respaldado).\n"
+                  "Solo se rehacen audio/video de los fragmentos cuyo texto cambió."),
+               row(etapa_edit_sel, btn_cargar_guion_edit),
+               guion_edit_box,
+               row(btn_guardar_guion_edit, guion_edit_status), open=False),
+)
+
+# ═══════════════════════════════════════════════════════════════
+# PESTAÑA: ETAPA 4 — DIÁLOGOS FINALES
+# ═══════════════════════════════════════════════════════════════
+e4_dlg_res = dd("📐 Resolución lipsync diálogos", LTX_RES_CHOICES, value=LTX_UI_CFG["dlg_res"])
+e4_dlg_asp = dd("📏 Aspect ratio (diálogos)", LTX_ASPECT_CHOICES, value=LTX_UI_CFG["dlg_aspect"])
+ctx_e4_box = text("Contexto para el guion (opcional) — historia del concursante / cómo fue su actuación",
+                  rows=4,
+                  placeholder="Ej: 'Perdió su trabajo, cuida a sus hijos sola, la música es su única salida... "
+                              "cantó con la voz quebrada y el público se puso de pie...'")
+model_id_e4 = combo("Modelo xKiro para guion", list(XKIRO_MODEL_OPTIONS.values()),
+                   value=DEFAULT_XKIRO_TEXT_MODEL_ID)
+fast_mode_e4 = chk("Fast Mode TTS")
+btn_e4_regen_guion = btn("📝 Generar solo guion (sin TTS)")
+btn_e4_actual = btn("⏯️ Generar Etapa 4 con guion actual", primary=True)
+btn_e4 = btn("▶️ Ejecutar completa (guion NUEVO + TTS + video)")
+btn_e4_preview = btn("🖼️ Preview con imágenes (audio + imagen, sin lipsync)")
+btn_e4_continuar = btn("🎬 Continuar con lipsync (usa guion y audios del preview)", primary=True)
+e4_status = out("Estado Etapa 4", lines=3)
+e4_preview_video = video_w()
+e4_video = video_w()
+
+btn_tl_e4 = btn("🔄 Actualizar timeline E4")
+regen_tl_st_e4 = out("Estado de regeneración (E4)", lines=2)
+_TICKS["e4"] = _make_dialog_timeline("etapa4", regen_tl_st_e4)
+
+etapa_sel_e4 = dd("Etapa", ["etapa2", "etapa4"], value="etapa4")
+frag_idx_e4 = num("Índice fragmento (0-based)", value=0)
+nuevo_txt_e4 = text("Nuevo texto (vacío=usar original)", rows=3)
+btn_regen_frag_e4 = btn("🔄 Regenerar fragmento E4")
+regen_frag_st_e4 = out("Estado", lines=2)
+
+tab_e4 = col(
+    W.HTML('''<div style="background:#0d2137;border-left:4px solid #6a11cb;
+        padding:10px;border-radius:6px;margin-bottom:12px;">
+        <p style="color:#b0b8ff;margin:0;font-size:0.9em;">
+        🎙️ <b>Requiere voz del concursante validada</b> (sección de arriba).<br>
+        En esta etapa hablan principalmente los jueces (≥70% del tiempo).<br>
+        La misma referencia del concursante se usa si éste responde brevemente.
+        </p></div>'''),
+    row(e4_dlg_res, e4_dlg_asp),
+    ctx_e4_box,
+    row(model_id_e4, fast_mode_e4),
+    row(btn_e4_regen_guion, btn_e4_actual, btn_e4),
+    row(btn_e4_preview, btn_e4_continuar),
+    e4_status,
+    e4_preview_video,
+    e4_video,
+    L("### 🧩 Timeline de fragmentos — Etapa 4"),
+    md("Cada fragmento muestra su estado y su clip. **🔄 Regenerar lipsync** rehace solo el clip LTX "
+       "de ese fragmento (reutiliza su audio) y reensambla el video de la etapa."),
+    row(btn_tl_e4, regen_tl_st_e4),
+    _TICKS["e4"],
+    accordion("🔄 Regenerar fragmento individual (E4)",
+               row(etapa_sel_e4, frag_idx_e4), nuevo_txt_e4, btn_regen_frag_e4, regen_frag_st_e4,
+               open=False),
+)
+
+# ═══════════════════════════════════════════════════════════════
+# PESTAÑA: AUTOMATIZACIÓN
+# ═══════════════════════════════════════════════════════════════
+au_dlg_res = dd("📐 Resolución lipsync diálogos", LTX_RES_CHOICES, value=LTX_UI_CFG["dlg_res"])
+au_dlg_asp = dd("📏 Aspect ratio (diálogos)", LTX_ASPECT_CHOICES, value=LTX_UI_CFG["dlg_aspect"])
+au_far_res = dd("📐 Resolución clips lejanos", LTX_RES_CHOICES, value=LTX_UI_CFG["far_res"])
+au_far_asp = dd("📏 Aspect ratio (lejanos)", LTX_ASPECT_CHOICES, value=LTX_UI_CFG["far_aspect"])
+au_far_dur = dd("⏱️ Duración fragmento lejano", ["2s", "3s", "5s"],
+               value=f"{int(LTX_UI_CFG['far_dur'])}s")
+au_song_res = dd("📐 Resolución lipsync canción", LTX_RES_CHOICES, value=LTX_UI_CFG["song_res"])
+au_song_asp = dd("📏 Aspect ratio (canción)", LTX_ASPECT_CHOICES, value=LTX_UI_CFG["song_aspect"])
+auto_e2 = chk("🎙️ Etapa 2 (diálogos iniciales)", value=True)
+auto_e3 = chk("🎵 Canción (Etapa 3)", value=True)
+auto_e4 = chk("🏆 Etapa 4 (jueces finales)", value=True)
+auto_modo_dialogo = radio("Modo de diálogos (E2/E4)", list(_MODOS_DIALOGO.keys()),
+                          value=list(_MODOS_DIALOGO.keys())[0])
+auto_modo_guion = radio("Guion de E2/E4", list(_MODOS_GUION.keys()),
+                        value=list(_MODOS_GUION.keys())[0])
+auto_ctx_e2 = text("📝 Contexto del guion — Etapa 2 (opcional)", rows=4,
+                   placeholder="Ej: historia personal del concursante...")
+auto_ctx_e4 = text("📝 Contexto del guion — Etapa 4 (opcional)", rows=4,
+                   placeholder="Ej: la misma historia + cómo fue la actuación...")
+auto_reconstruir_tl = chk("Reconstruir el timeline de la canción (si no, se conserva el que ya validaste)")
+auto_render_final = chk("Renderizar VIDEO FINAL al terminar (solo con diálogos en modo Completo)")
+btn_auto_todo = btn("🚀 Generar lo marcado", primary=True)
+btn_auto_e2e4 = btn("🎙️ Solo Etapas 2 y 4 (juntas)")
+btn_auto_cancion = btn("🎵 Solo canción")
+auto_status = out("Progreso de la automatización", lines=10)
+auto_video = video_w()
+
+tab_auto = col(
+    md("Marca qué etapas generar y pulsa **Generar lo marcado**. Si desmarcas una (o las dos de diálogos) "
+       "esa etapa se omite; con solo «Canción» marcada se genera únicamente la canción. "
+       "Cada etapa es independiente: si una falla se anota y se sigue con las demás. "
+       "Orden: Etapa 2 → Canción → Etapa 4. Requiere voz validada (E2/E4) y canción guardada (Canción).\n\n"
+       "💡 Para **validar primero y rehacer después**: modo «Solo preview con imágenes», revisa el timeline y "
+       "luego «🎬 Continuar con lipsync» en cada etapa (reutiliza guion y audios)."),
+    row(au_dlg_res, au_dlg_asp),
+    row(au_far_res, au_far_asp, au_far_dur),
+    row(au_song_res, au_song_asp),
+    row(auto_e2, auto_e3, auto_e4),
+    row(auto_modo_dialogo, auto_modo_guion),
+    row(auto_ctx_e2, auto_ctx_e4),
+    md("ℹ️ Los contextos solo se aplican cuando se **escribe un guion nuevo**: elige "
+       "«Generar guion NUEVO» (con «Reutilizar» y un guion ya existente no se vuelve a escribir)."),
+    row(auto_reconstruir_tl, auto_render_final),
+    row(btn_auto_todo, btn_auto_e2e4, btn_auto_cancion),
+    auto_status,
+    auto_video,
+)
+
+# ═══════════════════════════════════════════════════════════════
+# PESTAÑAS: RENDER FINAL · UTILIDADES · CONSOLA
+# ═══════════════════════════════════════════════════════════════
+etapa2_on = chk("Incluir Etapa 2 (diálogos iniciales)", value=True)
+etapa4_on = chk("Incluir Etapa 4 (jueces finales)", value=True)
+btn_final = btn("🏁 Renderizar VIDEO FINAL", primary=True)
+final_status = out("Estado", lines=2)
+final_video = video_w()
+tab_final = col(
+    row(etapa2_on, md("**Etapa 3: siempre incluida**"), etapa4_on),
+    btn_final, final_status, final_video,
+)
+
+btn_estado = btn("📋 Ver estado completo")
+btn_dataset = btn("☁️ Publicar → Kaggle Dataset")
+util_status = out("Info", lines=10)
+tab_util = col(row(btn_estado, btn_dataset), util_status)
+
+logs_box = out("Logs", lines=28)
+set_value(logs_box, tail_log())
+tab_logs = col(logs_box)
+
+# ═══════════════════════════════════════════════════════════════
+# ENSAMBLADO DE LA APP
+# ═══════════════════════════════════════════════════════════════
+_main_tabs = tabs(
+    ("🔄 REANUDAR VIDEO EXISTENTE", tab_reanudar),
+    ("📂 Assets de Plantilla (Jueces independientes)", tab_assets),
+    ("🖼️ ETAPA 1 — Imágenes A→G (Granular + Upload)", tab_e1),
+    ("⬇️ Modelos LTX (Wan2GP)", tab_ltx),
+    ("🎙️ VOZ DEL CONCURSANTE — Configuración (requerida para Etapas 2 y 4)", tab_voz),
+    ("🎵 ETAPA 3 — Canción con Lipsync", tab_e3),
+    ("🎙️ ETAPA 2 — Diálogos iniciales", tab_e2),
+    ("🏆 ETAPA 4 — Diálogos finales de los jueces", tab_e4),
+    ("🚀 AUTOMATIZACIÓN — generar varias etapas de una vez", tab_auto),
+    ("🎞️ RENDER FINAL", tab_final),
+    ("🛠️ Utilidades", tab_util),
+    ("📟 Consola (run.log)", tab_logs),
+)
+
+demo = col(
+    inject_css(),
+    L("🎤 Sistema de Audiciones",
+      "Generación granular · Upload manual · Voz clonada consistente · "
+      "LTX-2.5 Wan2GP · Reanudación automática", kind="gt-title"),
+    md("---"),
+    row(_tpl_top, _demo_top),
+    row(status_main, video_dir_box),
+    _main_tabs,
+)
+
+# ═══════════════════════════════════════════════════════════════
+# WIRING — TODOS LOS EVENTOS
+# ═══════════════════════════════════════════════════════════════
+
+# ── Carga inicial (equivale al evento load de la página) ─────
+def _initial_load():
+    try:
+        prog, gal, sel, ruta, ch, tpl_pair = ui_initial_load()
+        set_value(progreso_box, prog)
+        progreso_gallery.refresh(gal)
+        set_value(video_activo_label, os.path.basename(sel) if sel else "Ninguno")
+        set_value(ruta_label, ruta)
+        _vid_refresh((ch, sel))
+        _tpl_refresh(tpl_pair)
+        e1_live_gallery.refresh(_e1_gal_items())
+        for t in _TICKS.values():
+            t.refresh()
+    except Exception as e:
+        set_value(progreso_box, f"❌ {e}")
+
+def _bump_ticks(*keys):
+    def _f():
+        for k in keys:
+            t = _TICKS.get(k)
+            if t is not None:
+                t.refresh()
+    return _f
+
+def _after_voice():
+    set_value(voice_state_box, ui_show_voice_state())
+    _after_progreso()
+
+# ── Reanudación ────────────────────────────────────────────────
+bind(btn_cargar,
+     lambda: ui_cargar_video_seleccionado(_vid_val()),
+     outputs=[progreso_box, progreso_gallery, video_activo_label, ruta_label],
+     after=[lambda: _tpl_refresh(), _after_progreso, _bump_ticks("e2", "e3", "e4", "c5s")])
+bind(btn_refprog, ui_refrescar_progreso, outputs=[progreso_box, progreso_gallery])
+bind(btn_listar, lambda: _vid_refresh(ui_listar_videos()))
+bind(btn_abrir, lambda: _CUR_VP_DIR or "", outputs=[ruta_label])
+
+# ── Plantillas ─────────────────────────────────────────────────
+bind(btn_refresh_tpl, lambda: _tpl_refresh())
+_TPL_PAIR = {"v": None}
+def _on_crear_tpl():
+    r = ui_crear_plantilla(new_tpl_box.value, new_tpl_style.value)
+    if isinstance(r, tuple):
+        msg, pair = r
+        _TPL_PAIR["v"] = pair
+        return msg
+    return r
+bind(btn_crear_tpl, _on_crear_tpl, outputs=[status_main],
+     after=[lambda: (_tpl_refresh(_TPL_PAIR["v"]) if _TPL_PAIR["v"] else None)])
+def _on_assets():
+    lv = [upload_paths(_LV_UP[(j, s)]) or None
+          for j in range(1, 5) for s in ("a", "g", "d")]
+    return ui_subir_assets_juez_independiente(
+        _tpl_val(),
+        upload_first(_J_IMG[1]), upload_paths(_J_AUD[1]) or None,
+        upload_first(_J_IMG[2]), upload_paths(_J_AUD[2]) or None,
+        upload_first(_J_IMG[3]), upload_paths(_J_AUD[3]) or None,
+        upload_first(_J_IMG[4]), upload_paths(_J_AUD[4]) or None,
+        upload_first(esc_cercano), upload_paths(escs_lejanos) or None,
+        upload_paths(reac1) or None, upload_paths(reac2) or None,
+        *lv, upload_first(esc_closeup))
+bind(btn_assets, _on_assets, outputs=[assets_status])
+bind(btn_transcribe_judges, lambda: ui_transcribe_judges(_tpl_val()),
+     outputs=[assets_status])
+
+# ── Nuevo video ────────────────────────────────────────────────
+def _on_nuevo_video():
+    r = ui_nuevo_video(_tpl_val(), personaje.value)
+    if isinstance(r, tuple) and len(r) == 3:
+        msg, vdir, pair = r
+        _TPL_PAIR["v"] = pair
+        return msg, vdir
+    msg, vdir = r
+    return msg, vdir
+bind(btn_nuevo_video, _on_nuevo_video, outputs=[status_main, video_dir_box],
+     after=[lambda: (_tpl_refresh(_TPL_PAIR["v"]) if _TPL_PAIR["v"] else None),
+            _after_scan])
+
+# ── LTX ────────────────────────────────────────────────────────
+bind(btn_ltx_dl, lambda: ui_descargar_ltx(ltx_preset_dd.value), outputs=[ltx_status])
+bind(btn_ltx_check, ui_probar_entorno_ltx, outputs=[ltx_check_status])
+ltx_engine_rd.observe(lambda _c: set_value(ltx_engine_msg, ltx_engine_set(ltx_engine_rd.value)),
+                      names="value")
+
+# ── Motores de imagen ──────────────────────────────────────────
+img_engine_rd.observe(lambda _c: set_value(img_engine_msg, img_engine_set(img_engine_rd.value)),
+                       names="value")
+img_res_rd.observe(lambda _c: set_value(img_engine_msg, img_res_set(img_res_rd.value)),
+                   names="value")
+img_speed_rd.observe(lambda _c: set_value(img_engine_msg, img_speed_set(img_speed_rd.value)),
+                     names="value")
+
+# ── ETAPA 1 GRANULAR ───────────────────────────────────────────
+def _e1_params():
+    return (personaje.value, p_reemplazar.value, int(edad.value or 0),
+            vestuario.value, planos.value)
+
+for _k in _E1_KEYS:
+    def _mk_paso(key):
+        def _fn():
+            pj, pr, ed, vs, pl = _e1_params()
+            return ui_etapa1_paso(key, upload_first(_E1_UPLOAD[key]),
+                                  pj, pr, ed, vs, pl)
+        return _fn
+    bind(_E1_BTN[_k], _mk_paso(_k),
+         outputs=[_E1_STATUS[_k], _E1_PREV[_k]],
+         after=[_after_progreso, lambda: e1_live_gallery.refresh(_e1_gal_items())])
+    if _k in ("A", "B", "C", "D", "E"):
+        def _mk_cont(key):
+            def _fn():
+                pj, pr, ed, vs, pl = _e1_params()
+                return ui_etapa1_continuar_desde(key, pj, pr, ed, vs, pl)
+            return _fn
+        bind(_E1_CONT[_k], _mk_cont(_k), outputs=[e1_status],
+             after=[_after_progreso, lambda: e1_live_gallery.refresh(_e1_gal_items())])
+
+def _e1_regen_sel():
+    pj, pr, ed, vs, pl = _e1_params()
+    return ui_etapa1_paso(e1_sel_key.value, None, pj, pr, ed, vs, pl)[0]
+bind(btn_e1_regen, _e1_regen_sel, outputs=[e1_regen_status],
+     after=[_after_progreso, lambda: e1_live_gallery.refresh(_e1_gal_items())])
+
+e1_a_on.observe(lambda _c: set_value(e1_a_msg, e1_prompt_a_set(e1_a_on.value, e1_a_txt.value)),
+                names="value")
+e1_a_txt.observe(lambda _c: set_value(e1_a_msg, e1_prompt_a_set(e1_a_on.value, e1_a_txt.value)),
+                names="value")
+bind(btn_e1_a_load,
+     lambda: e1_prompt_a_cargar(personaje.value, int(edad.value or 0), vestuario.value),
+     outputs=[e1_a_txt])
+
+def _e1_todo_fn():
+    pj, pr, ed, vs, pl = _e1_params()
+    return ui_etapa1_todo(pj, pr, ed, vs, pl,
+                          dq.value, eq.value, mq.value,
+                          int(stA.value), int(stE.value), float(cfg_v.value), int(seed_v.value or -1))
+bind(btn_e1_todo, _e1_todo_fn, outputs=[e1_status, e1_gallery],
+     after=[_after_progreso, lambda: e1_live_gallery.refresh(_e1_gal_items())])
+
+# ── VOZ DEL CONCURSANTE ────────────────────────────────────────
+bind(btn_show_voice_state, ui_show_voice_state, outputs=[voice_state_box])
+bind(btn_voice_state_refresh, ui_show_voice_state, outputs=[voice_state_box])
+
+def _on_process_contestant():
+    msg, texto, idioma, ok = ui_upload_contestant_audio(upload_first(contestant_audio_upload))
+    btn_gen_clone_preview.disabled = not ok
+    return msg, texto, idioma
+bind(btn_process_contestant, _on_process_contestant,
+     outputs=[contestant_upload_status, contestant_transcription_box, contestant_lang_box],
+     after=[lambda: set_value(voice_state_box, ui_show_voice_state())])
+
+def _on_clone_preview():
+    msg, wav = ui_generate_clone_preview(contestant_transcription_box.value,
+                                         preview_text_clone.value)
+    return msg, wav
+bind(btn_gen_clone_preview, _on_clone_preview,
+     outputs=[clone_preview_status, clone_preview_audio])
+bind(btn_validate_clone, lambda: ui_validate_contestant_voice(),
+     outputs=[voice_validation_final_box], after=[_after_voice])
+
+def _on_design_preview():
+    msg, wav = ui_generate_design_preview(design_instruct_box.value, preview_text_design.value)
+    return msg, wav
+bind(btn_gen_design_preview, _on_design_preview,
+     outputs=[design_preview_status, design_preview_audio])
+
+def _on_adopt_design():
+    msg, ok = ui_adopt_design_as_ref(design_instruct_box.value)
+    btn_validate_final.disabled = False
+    return msg
+bind(btn_adopt_design, _on_adopt_design, outputs=[design_preview_status],
+     after=[lambda: set_value(voice_validation_final_box, ui_validate_contestant_voice()),
+            _after_voice])
+bind(btn_validate_final, lambda: ui_validate_contestant_voice(),
+     outputs=[voice_validation_final_box], after=[_after_voice])
+
+# ── Selectores LTX (resolución/duración): sincronizados ────────
+def _ltx_sync(key, widgets):
+    def _on(w_src):
+        v = w_src["new"] if isinstance(w_src, dict) else w_src
+        if v in (None, ""):
+            return
+        try:
+            ltx_cfg_set(key, v)
+        except Exception:
+            pass
+        for w in widgets:
+            if w is not w_src.owner and w.value != v:
+                w.value = v
+    for w in widgets:
+        w.observe(lambda ch, _src=w: _on({"new": ch["new"], "owner": _src}), names="value")
+
+_LTX_MIR = {
+    "far_res":    [far_res_dd, au_far_res],
+    "far_aspect": [far_aspect_dd, au_far_asp],
+    "far_dur":    [far_dur_dd, au_far_dur],
+    "song_res":   [song_res_dd, au_song_res],
+    "song_aspect": [song_aspect_dd, au_song_asp],
+    "dlg_res":    [e2_dlg_res, e4_dlg_res, au_dlg_res],
+    "dlg_aspect": [e2_dlg_asp, e4_dlg_asp, au_dlg_asp],
+}
+for _k, _cs in _LTX_MIR.items():
+    _ltx_sync(_k, _cs)
+
+# ── ETAPA 3 GRANULAR ───────────────────────────────────────────
+bind(btn_song, lambda: ui_subir_cancion(upload_first(song_file)), outputs=[song_status])
+
+def _after_5s():
+    _after_progreso()
+    _TICKS["c5s"].refresh()
+
+for _b, _k in ((btn_gen5s_E, "E"), (btn_gen5s_F, "F"), (btn_gen5s_G, "G")):
+    bind(_b, lambda k=_k: ui_gen_5s_individual(k, personaje.value, seed_5s.value),
+         outputs=[clips5s_status, clips5s_gallery], after=[_after_5s])
+bind(btn_gen5s_all, lambda: ui_gen_5s_todos(personaje.value, seed_5s.value),
+     outputs=[clips5s_status, clips5s_gallery], after=[_after_5s])
+for _b, _k in ((btn_gen5s_Ex, "E"), (btn_gen5s_Fx, "F"), (btn_gen5s_Gx, "G")):
+    bind(_b, lambda k=_k: _make_gen5s_extra_fn(k)(personaje.value, seed_5s.value),
+         outputs=[clips5s_status, clips5s_gallery],
+         after=[_after_5s])
+
+def _on_regen5s():
+    msg, new = ui_regen_5s(_tpl_val(), personaje.value, clip_path_in.value, seed_regen5s.value)
+    return msg, new
+bind(btn_regen5s, _on_regen5s, outputs=[regen5s_status, clip_path_in],
+     after=[_bump_ticks("c5s")])
+bind(btn_list5s, lambda: _TICKS["c5s"].refresh())
+def _on_add5s():
+    return ui_agregar_clip5s(add5s_key.value, upload_first(add5s_file))
+bind(btn_add5s, _on_add5s, outputs=[clips5s_st2], after=[_bump_ticks("c5s")])
+bind(btn_tl, lambda: ui_build_tl(_tpl_val(), personaje.value, _UI_INTRO_S["v"]),
+     outputs=[tl_status, tl_html],
+     after=[_after_progreso, _bump_ticks("e3")])
+bind(btn_render3, lambda: ui_renderizar_cancion(_tpl_val(), personaje.value),
+     outputs=[e3_status, e3_video],
+     after=[_after_progreso, _bump_ticks("e3")])
+intro_seconds.observe(lambda _c: _UI_INTRO_S.update(v=float(intro_seconds.value or 30)),
+                       names="value")
+
+# ── ETAPA 2 ────────────────────────────────────────────────────
+_e2_after = [_after_progreso, _bump_ticks("e2")]
+bind(btn_e2,
+     lambda: ui_etapa2(_tpl_val(), personaje.value, historia_box.value,
+                       model_id_e2.value, fast_mode_e2.value),
+     outputs=[e2_status, e2_video], after=_e2_after)
+def _on_e2_guion():
+    msg, data, et = ui_generar_solo_guion("etapa2", _tpl_val(), personaje.value,
+                                          historia_box.value, model_id_e2.value)
+    return msg, data, et
+bind(btn_e2_regen_guion, _on_e2_guion,
+     outputs=[e2_status, guion_edit_box, etapa_edit_sel], after=[_bump_ticks("e2")])
+bind(btn_e2_actual,
+     lambda: ui_etapa2_guion_actual(_tpl_val(), personaje.value, historia_box.value,
+                                    model_id_e2.value, fast_mode_e2.value),
+     outputs=[e2_status, e2_video], after=_e2_after)
+bind(btn_e2_preview,
+     lambda: ui_etapa2_preview(_tpl_val(), personaje.value, historia_box.value,
+                               model_id_e2.value, fast_mode_e2.value),
+     outputs=[e2_status, e2_preview_video], after=_e2_after)
+bind(btn_e2_continuar,
+     lambda: ui_etapa2_guion_actual(_tpl_val(), personaje.value, historia_box.value,
+                                    model_id_e2.value, fast_mode_e2.value),
+     outputs=[e2_status, e2_video], after=_e2_after)
+bind(btn_regen_frag,
+     lambda: ui_regen_frag(_tpl_val(), personaje.value, etapa_sel_e2.value,
+                           int(frag_idx_n.value or 0), nuevo_txt.value),
+     outputs=[regen_frag_st], after=[_bump_ticks("e2", "e4")])
+bind(btn_ver_guion, ui_ver_guion_json, outputs=[guion_json_box])
+bind(btn_cargar_guion_edit,
+     lambda: json.dumps(_get_vp().estado.get(etapa_edit_sel.value, {}).get("guion_json", {}),
+                        ensure_ascii=False, indent=2),
+     outputs=[guion_edit_box])
+bind(btn_guardar_guion_edit,
+     lambda: ui_guardar_guion_editado(etapa_edit_sel.value, guion_edit_box.value),
+     outputs=[guion_edit_status])
+bind(btn_tl_e2, _bump_ticks("e2"))
+
+# ── ETAPA 4 ────────────────────────────────────────────────────
+_e4_after = [_after_progreso, _bump_ticks("e4")]
+bind(btn_e4,
+     lambda: ui_etapa4(_tpl_val(), personaje.value, model_id_e4.value, fast_mode_e4.value),
+     outputs=[e4_status, e4_video], after=_e4_after)
+def _on_e4_guion():
+    msg, data, et = ui_generar_solo_guion("etapa4", _tpl_val(), personaje.value, "",
+                                          model_id_e4.value)
+    return msg, data, et
+bind(btn_e4_regen_guion, _on_e4_guion,
+     outputs=[e4_status, guion_edit_box, etapa_edit_sel], after=[_bump_ticks("e4")])
+bind(btn_e4_actual,
+     lambda: ui_etapa4_guion_actual(_tpl_val(), personaje.value, model_id_e4.value, fast_mode_e4.value),
+     outputs=[e4_status, e4_video], after=_e4_after)
+bind(btn_e4_preview,
+     lambda: ui_etapa4_preview(_tpl_val(), personaje.value, model_id_e4.value, fast_mode_e4.value),
+     outputs=[e4_status, e4_preview_video], after=_e4_after)
+bind(btn_e4_continuar,
+     lambda: ui_etapa4_guion_actual(_tpl_val(), personaje.value, model_id_e4.value, fast_mode_e4.value),
+     outputs=[e4_status, e4_video], after=_e4_after)
+bind(btn_regen_frag_e4,
+     lambda: ui_regen_frag(_tpl_val(), personaje.value, etapa_sel_e4.value,
+                           int(frag_idx_e4.value or 0), nuevo_txt_e4.value),
+     outputs=[regen_frag_st_e4], after=[_bump_ticks("e2", "e4")])
+bind(btn_tl_e4, _bump_ticks("e4"))
+bind(btn_tl_frag, _bump_ticks("e3"))
+
+# ── RENDER FINAL ───────────────────────────────────────────────
+bind(btn_final,
+     lambda: ui_render_final(_tpl_val(), etapa2_on.value, etapa4_on.value),
+     outputs=[final_status, final_video], after=[_after_progreso])
+
+# ── UTILIDADES ─────────────────────────────────────────────────
+bind(btn_estado, ui_ver_estado, outputs=[util_status])
+bind(btn_dataset, ui_publicar_dataset, outputs=[util_status])
+
+# ── AUTOMATIZACIÓN ─────────────────────────────────────────────
+def _auto_after():
+    _after_progreso()
+    for t in _TICKS.values():
+        t.refresh()
+
+def _on_auto_todo():
+    yield from ui_automatizar(
+        _tpl_val(), personaje.value, historia_box.value,
+        model_id_e2.value, model_id_e4.value, fast_mode_e2.value, fast_mode_e4.value,
+        auto_e2.value, auto_e3.value, auto_e4.value,
+        auto_modo_dialogo.value, auto_modo_guion.value,
+        auto_reconstruir_tl.value, auto_render_final.value)
+bind(btn_auto_todo, _on_auto_todo, outputs=[auto_status, auto_video], after=[_auto_after])
+
+def _on_auto_e2e4():
+    yield from ui_auto_e2_e4(
+        _tpl_val(), personaje.value, historia_box.value,
+        model_id_e2.value, model_id_e4.value, fast_mode_e2.value, fast_mode_e4.value,
+        auto_modo_dialogo.value, auto_modo_guion.value, auto_render_final.value)
+bind(btn_auto_e2e4, _on_auto_e2e4, outputs=[auto_status, auto_video], after=[_auto_after])
+
+def _on_auto_cancion():
+    yield from ui_auto_solo_cancion(_tpl_val(), personaje.value, auto_reconstruir_tl.value)
+bind(btn_auto_cancion, _on_auto_cancion, outputs=[auto_status, auto_video], after=[_auto_after])
+
+# ── Contextos de guion (E4 y Automatización) ───────────────────
+ctx_e4_box.observe(lambda _c: _ctx_setter("e4_ui")(ctx_e4_box.value), names="value")
+auto_ctx_e2.observe(lambda _c: _ctx_setter("e2_auto")(auto_ctx_e2.value), names="value")
+auto_ctx_e4.observe(lambda _c: _ctx_setter("e4_auto")(auto_ctx_e4.value), names="value")
+
+# ── Logs (auto-refresco cada 2.5 s) ────────────────────────────
+auto_refresh(2.5, lambda: tail_log(12000), logs_box, key="run_log")
+
+# ═══════════════════════════════════════════════════════════════
+# MOSTRAR LA UI DENTRO DEL NOTEBOOK
+# ═══════════════════════════════════════════════════════════════
+_initial_load()
+display(demo)
+_UI_DISPLAYED = True

@@ -9,13 +9,17 @@
 #   No muestra fragmentos sueltos, clips de 5 s, previews ni temporales.
 # - Por defecto abre el video que se está trabajando (el de ui_state.json);
 #   si no hay, el más reciente. Puedes elegir cualquier otro del desplegable.
-# - Cada video se puede ver y descargar desde la UI.
+# - Cada video se reproduce y descarga desde la propia interfaz del notebook.
 # - NO usa GPU, NO usa torch, NO depende de ninguna otra celda: solo lee
 #   archivos en disco (y ffprobe, opcional, para la duración).
-# - NO cierra otros servidores Gradio: se puede dejar abierta junto a la UI principal.
+# - UI 100% nativa del notebook (ipywidgets): sin servidores ni enlaces.
 # ═══════════════════════════════════════════════════════════════
 import os, json, glob, time, subprocess
-import gradio as gr
+
+try:
+    from gottalent.ui_kit import *
+except ImportError:
+    from ui_kit import *   # notebook: ui_kit.py en la misma carpeta
 
 # ── Rutas (se detectan solas; cambia _VV_ROOT_FORZADO si usas otra) ──
 _VV_ROOT_FORZADO = ""   # ej: "/kaggle/working/VideoAutomationProject"
@@ -129,56 +133,75 @@ def _vv_info(path):
         pass
     return " · ".join(partes) + f"\n\n`{path}`"
 
-def _vv_cargar(video_dir):
-    """→ [resumen, (video, archivo, info) × 4]  (E2, E3, E4, FINAL)"""
-    if not video_dir or not os.path.isdir(video_dir):
-        vacio = [None, None, "⏳ Todavía no existe este video."]
-        return ["⚠️ No hay ningún video en la carpeta `videos`."] + vacio * 4
-    f = _vv_finales(video_dir)
-    hechos = sum(1 for v in f.values() if v)
-    res = [f"### 📁 {os.path.basename(video_dir)}\n"
-           f"Videos terminados: **{hechos}/4**"]
-    out = res
-    for key in ("etapa2", "etapa3", "etapa4", "final"):
-        p = f[key]
-        out += [p, p, _vv_info(p)]
-    return out
 
-def _vv_refrescar(sel):
-    ch = _vv_choices()
-    vals = [v for _l, v in ch]
-    val = sel if sel in vals else _vv_default(ch)
-    return [gr.update(choices=ch, value=val)] + _vv_cargar(val)
+# ── UI nativa del notebook ────────────────────────────────────
+def _vv_build():
+    ch0 = _vv_choices()
+    v0 = _vv_default(ch0)
 
+    dd_video = combo("📁 Video", [c[1] for c in ch0], value=v0 or "",
+                     placeholder="ruta del video (⭐ = el que estás trabajando)")
+    btn_ref = btn("🔄 Refrescar")
+    resumen = md()
 
-_ch0 = _vv_choices()
-_v0 = _vv_default(_ch0)
+    # orden de widgets por etapa: (vídeo, info, ruta) — E2, E3, E4, FINAL
+    comps = []
+    titulos = [("etapa2", _VV_ETAPAS[0][1]), ("etapa3", _VV_ETAPAS[1][1]),
+               ("etapa4", _VV_ETAPAS[2][1]), ("final", "🏆 VIDEO FINAL (todas las etapas unidas)")]
+    for key, titulo in titulos:
+        v = video_w()
+        inf = md()
+        ruta = path_label()
+        comps += [v, inf, ruta]
+        dd_video.observe(
+            lambda _ch, k=key, _v=v, _i=inf, _r=ruta: _vv_actualizar(k, _v, _i, _r),
+            names="value")
 
-with gr.Blocks(title="🎬 Videos terminados") as demo_visor:
-    gr.Markdown("## 🎬 Videos terminados\n"
-                "Solo los videos **finales** de cada etapa (sin fragmentos ni clips en proceso). "
-                "No usa GPU: puedes verlos y descargarlos sin gastar horas.")
-    with gr.Row():
-        dd_video = gr.Dropdown(choices=_ch0, value=_v0, label="Video (⭐ = el que estás trabajando)", scale=5)
-        btn_ref = gr.Button("🔄 Refrescar", scale=1)
-    resumen = gr.Markdown("")
+    def _vv_actualizar(key, v, inf, ruta):
+        d = dd_video.value
+        p = _vv_finales(d).get(key) if d and os.path.isdir(d) else None
+        set_value(v, p)
+        set_value(inf, _vv_info(p))
+        set_value(ruta, p or "—")
 
-    _comps = []   # orden: video, archivo, info × 4
-    for _key, _titulo in (("etapa2", _VV_ETAPAS[0][1]), ("etapa3", _VV_ETAPAS[1][1]),
-                          ("etapa4", _VV_ETAPAS[2][1]), ("final", "🏆 VIDEO FINAL (todas las etapas unidas)")):
-        with gr.Accordion(_titulo, open=(_key in ("etapa3", "final"))):
-            with gr.Row():
-                with gr.Column(scale=3):
-                    v = gr.Video(label=_titulo, interactive=False, height=360)
-                with gr.Column(scale=2):
-                    inf = gr.Markdown("")
-                    fl = gr.File(label="⬇️ Descargar", interactive=False)
-            _comps += [v, fl, inf]
+    def _vv_cargar_todo():
+        d = dd_video.value
+        if not d or not os.path.isdir(d):
+            set_value(resumen, "⚠️ No hay ningún video en la carpeta `videos`.")
+        else:
+            f = _vv_finales(d)
+            hechos = sum(1 for v in f.values() if v)
+            set_value(resumen, f"### 📁 {os.path.basename(d)} — videos terminados: **{hechos}/4**")
 
-    _outs_cargar = [resumen] + _comps
-    dd_video.input(_vv_cargar, [dd_video], _outs_cargar)
-    btn_ref.click(_vv_refrescar, [dd_video], [dd_video] + _outs_cargar)
-    demo_visor.load(_vv_refrescar, [dd_video], [dd_video] + _outs_cargar)
+    def _vv_refrescar():
+        ch = _vv_choices()
+        vals = [c[1] for c in ch]
+        update_dd(dd_video, vals, SKIP)
+        val = dd_video.value if dd_video.value in vals else _vv_default(ch)
+        set_value(dd_video, val)
+        _vv_cargar_todo()
 
-demo_visor.queue().launch(share=True, prevent_thread_lock=True, show_error=True,
-                          allowed_paths=[_VV_ROOT])
+    dd_video.observe(lambda _ch: _vv_cargar_todo(), names="value")
+    bind(btn_ref, _vv_refrescar)
+
+    filas = []
+    for (key, titulo), (v, inf, ruta) in zip(titulos, [comps[i:i + 3] for i in range(0, len(comps), 3)]):
+        filas.append(accordion(titulo, col(v, inf, ruta),
+                                open=(key in ("etapa3", "final"))))
+
+    app = col(
+        inject_css(),
+        L("🎬 Videos terminados", "Solo los videos **finales** de cada etapa (sin fragmentos ni "
+          "clips en proceso). No usa GPU: puedes verlos y descargarlos sin gastar horas.", kind="gt-title"),
+        row(dd_video, btn_ref),
+        resumen,
+        *filas,
+    )
+    _vv_cargar_todo()
+    return app, dd_video
+
+demo_visor, _vv_dd = _vv_build()
+
+# Si la UI principal ya está abierta, esta app entra como pestaña extra;
+# si no, se muestra inline bajo la celda.
+montar_extra("🎬 Visor de videos", demo_visor)

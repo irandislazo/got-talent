@@ -22,63 +22,34 @@ def _run_stage(n, i, total):
         raise
     print(f"✓ {_file(n).stem} ({time.time()-t:.0f}s)", flush=True)
 
-def run(skip=(), only=None, desde=None, ui=True, extras=True, share=True):
-    """Ejecuta setup + UI y la abre SOLO como enlace (sin iframe bajo la celda).
+def run(skip=(), only=None, desde=None, ui=True, extras=True):
+    """Ejecuta setup + UI y muestra la interfaz nativa del notebook.
     skip=[...] celdas a saltar · only=[...] solo esas · desde=N empieza en la celda N."""
     seq = list(only) if only else [n for n in S.SETUP if n not in skip]
     if desde is not None and desde in seq: seq = seq[seq.index(desde):]
     for i, n in enumerate(seq, 1):
         _run_stage(n, i, len(seq))
-    if ui: return launch_ui(extras=extras, share=share)
+    if ui: return launch_ui(extras=extras)
 
-def launch_ui(extras=True, share=True):
-    import gradio as gr
-    paths, orig = [], gr.Blocks.launch
-    def _fake(self, *a, **k):                    # captura allowed_paths, no lanza nada
-        paths.extend(k.get("allowed_paths") or []); return (self, None, None)
-    gr.Blocks.launch = _fake
-    try:
-        _exec(S.UI)
-        if extras:
-            for n, var, _t in S.EXTRA_TABS:
-                try: _exec(n)
-                except BaseException: print(f"⚠ Pestaña extra omitida ({_file(n).stem}):\n{traceback.format_exc()}")
-    finally:
-        gr.Blocks.launch = orig
-    demo = NS["demo"]
+def launch_ui(extras=True):
+    """Construye la UI principal (celda 27) y las mini-apps como pestañas extra.
+    Todo se muestra DENTRO del notebook: sin servidor ni enlaces externos."""
+    from IPython.display import display as _display
+    _exec(S.UI)                       # define demo + _main_tabs (+ display inline)
     if extras:
-        with demo:
-            with NS["_main_tabs"]:
-                for n, var, title in S.EXTRA_TABS:
-                    b = NS.get(var)
-                    if b is None: continue
-                    try:
-                        with gr.Tab(title): b.render()
-                    except BaseException:
-                        print(f"⚠ No se pudo montar «{title}»:\n{traceback.format_exc()}")
-    kw = dict(share=share, show_error=True, inline=False, prevent_thread_lock=True)
-    if paths: kw["allowed_paths"] = list(dict.fromkeys(paths))
-    _, local, public = demo.queue(max_size=10).launch(**kw)
-    url = public or local
-    print(f"\n{'█'*60}\n🎬 UI LISTA → abre este enlace en una pestaña nueva:\n   {url}\n{'█'*60}")
-    NS["UI_URL"] = url
-    return url
+        for n, var, _t in S.EXTRA_TABS:
+            try:
+                _exec(n)              # cada mini-app se monta sola en _main_tabs
+            except BaseException:
+                print(f"⚠ Pestaña extra omitida ({_file(n).stem}):\n{traceback.format_exc()}")
+    if not NS.get("_UI_DISPLAYED"):
+        _display(NS["demo"])          # runner: mostrar la UI bajo la celda actual
+        NS["_UI_DISPLAYED"] = True
+    print(f"\n{'█'*60}\n🎬 UI LISTA (interfaz nativa del notebook — sin enlaces externos)\n{'█'*60}")
+    return NS["demo"]
 
 def tool(nombre):
-    """Ejecuta una celda suelta. Si abre una UI Gradio, solo muestra el enlace (sin iframe)."""
+    """Ejecuta una celda suelta; su UI (si tiene) se muestra inline."""
     n = S.TOOLS.get(nombre)
     if n is None: raise KeyError(f"Herramientas: {', '.join(S.TOOLS)}")
-    orig = None
-    try:
-        import gradio as gr
-        orig = gr.Blocks.launch
-        def _l(self, *a, **k):
-            k["inline"] = False
-            return orig(self, *a, **k)
-        gr.Blocks.launch = _l
-    except Exception:
-        pass
-    try:
-        _exec(n)
-    finally:
-        if orig is not None: gr.Blocks.launch = orig
+    _exec(n)

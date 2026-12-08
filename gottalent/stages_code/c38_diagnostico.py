@@ -1,3 +1,7 @@
+# ═══════════════════════════════════════════════════════════════
+# HERRAMIENTA: diagnóstico del entorno (RAM, disco, procesos,
+# conectividad con Hugging Face y estado del log).
+# ═══════════════════════════════════════════════════════════════
 import os, subprocess, shutil, psutil, importlib.metadata as md, socket, glob
 
 def hdr(t): print(f"\n── {t} " + "─"*(50-len(t)))
@@ -8,8 +12,11 @@ print(f"RAM: {vm.used/1024**3:.1f} / {vm.total/1024**3:.1f} GB ({vm.percent}%)  
 
 hdr("DISCO")
 for p in ["/kaggle/working", "/tmp"]:
-    u = shutil.disk_usage(p)
-    print(f"{p}: libre {u.free/1024**3:.1f} GB de {u.total/1024**3:.1f} GB")
+    try:
+        u = shutil.disk_usage(p)
+        print(f"{p}: libre {u.free/1024**3:.1f} GB de {u.total/1024**3:.1f} GB")
+    except Exception as e:
+        print(f"{p}: {e}")
 
 hdr("TOP PROCESOS (RAM)")
 procs = []
@@ -26,11 +33,8 @@ out = subprocess.run("ps aux | grep -E 'run_ltx25|qwen3_tts_worker|hf_transfer|h
                      shell=True, capture_output=True, text=True).stdout
 print(out.strip() or "ninguno")
 
-hdr("GRADIO / TÚNEL")
-print("gradio:", md.version("gradio"))
-frpc = glob.glob(os.path.expanduser("~/.cache/huggingface/gradio/frpc/*")) + glob.glob("/usr/local/lib/python3*/dist-packages/gradio/frpc_*")
-print("frpc (túnel share=True):", frpc or "NO descargado todavía")
-for host in ["huggingface.co", "api.gradio.app", "cdn-media.huggingface.co"]:
+hdr("CONECTIVIDAD (descargas de modelos)")
+for host in ["huggingface.co", "cdn-media.huggingface.co"]:
     try:
         socket.create_connection((host, 443), timeout=5).close(); print(f"✅ {host}")
     except Exception as e:

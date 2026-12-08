@@ -25,12 +25,12 @@ SETUP = [
     22,  # (sin etiqueta) hf_transfer en venvs
     44,  # (proyecto) reacciones de jueces generadas con LTX (Etapa 3)
     99,  # (proyecto) repara torch/torchvision del venv de Qwen si hace falta
-    23,  # (sin etiqueta) cerrar Gradio/túneles
+    23,  # (sin etiqueta) limpiar procesos GPU/worker que hayan quedado colgados
 ]  # luego UI = 27 (CELDA 18 v7). El número = posición real en el notebook.
 
-UI = 27  # UI principal (Blocks 'demo' con pestañas)
+UI = 27  # UI principal (widget 'demo' con pestañas)
 
-# Mini-apps que se montan como pestañas extra dentro de la UI: (celda, variable Blocks, título)
+# Mini-apps que se montan como pestañas extra dentro de la UI: (celda, variable del widget, título)
 EXTRA_TABS = [
     (0,  "demo_visor",      "🎬 Visor de videos"),
     (32, "demo_yt",         "📺 YouTube"),

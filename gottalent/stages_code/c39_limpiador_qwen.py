@@ -6,11 +6,17 @@
 # - TÚ marcas cuáles borrar; nada se borra sin tu confirmación.
 # - Solo toca archivos dentro de LOCAL_MODELS_DIR. NO toca: TTS, LTX, plantillas, videos,
 #   sd-cli ni nada de /kaggle/input (que es de solo lectura).
-# - Es independiente: no necesita que la UI principal esté abierta (abre su propio enlace).
+# - Es independiente: no necesita que la UI principal esté abierta (se muestra bajo la
+#   celda o como pestaña extra de la UI principal).
 # - Si borras un modelo que luego se necesita, la Etapa 1 lo vuelve a descargar sola.
+# - UI 100% nativa del notebook (ipywidgets): sin servidores, puertos ni enlaces externos.
 # ═══════════════════════════════════════════════════════════════
 import os, re, json, shutil
-import gradio as gr
+
+try:
+    from gottalent.ui_kit import *
+except ImportError:
+    from ui_kit import *   # notebook: ui_kit.py en la misma carpeta
 
 # ── Rutas (usa las del notebook si existen; si no, las de siempre) ──
 _LM_DIR = globals().get("LOCAL_MODELS_DIR") or "/kaggle/working/VideoAutomationProject/local_models"
@@ -33,6 +39,10 @@ _CATS = [  # (clave, título, descripción)
     ("vae",  "🖼️ VAE", "Pequeño, pero imprescindible si vas a generar imágenes."),
     ("inc",  "⚠️ Descargas incompletas (.incomplete)", "Restos de descargas cortadas: se pueden borrar sin riesgo."),
 ]
+
+# NOTA: los nombres que otra celda del notebook puede redefinir (_fmt, _escanear,
+# _disk_html, _updates, ui_*, widgets…) se capturan como argumentos por defecto con el
+# MISMO nombre: el cuerpo funciona igual, pero siempre usa los objetos de esta celda.
 
 def _fmt(n: int) -> str:
     return f"{n/1024**3:.2f} GB" if n >= 1024**3 else f"{n/1024**2:.0f} MB"
@@ -92,14 +102,14 @@ def _escanear():
         cat[k].sort(key=lambda x: -x[2])
     return cat, otros, total
 
-def _choices(items, usados):
+def _choices(items, usados, _fmt=_fmt):
     out = []
     for rel, fn, sz in items:
         tag = "   ⚙️ configurado en el proyecto activo" if fn in usados else ""
         out.append((f"{fn}  ·  {_fmt(sz)}{tag}", rel))
     return out
 
-def _disk_html():
+def _disk_html(_escanear=_escanear, _free=_free, _fmt=_fmt):
     cat, otros, total = _escanear()
     qsz = sum(sz for k in ("diff", "enc", "mm", "vae") for _, _, sz in cat[k])
     inc = sum(sz for _, _, sz in cat["inc"])
@@ -114,12 +124,12 @@ def _disk_html():
         f"🔒 <b>Otros archivos (TTS, etc.) — no se tocan aquí:</b> {_fmt(otros)}"
         "</div>")
 
-def _updates():
+def _updates(_escanear=_escanear, _en_uso=_en_uso, _choices=_choices):
     cat, _, _ = _escanear()
     usados = _en_uso()
-    return [gr.update(choices=_choices(cat[k], usados), value=[]) for k, _, _ in _CATS]
+    return [_choices(cat[k], usados) for k, _, _ in _CATS]
 
-def _sel_a_rutas(*sels):
+def _sel_a_rutas(*sels, _escanear=_escanear):
     # Revalida CADA ruta contra un escaneo nuevo: solo se puede borrar lo que este escáner reconoce.
     cat, _, _ = _escanear()
     validas = {rel: (fn, sz) for k in cat for rel, fn, sz in cat[k]}
@@ -130,31 +140,72 @@ def _sel_a_rutas(*sels):
                 out.append((rel, validas[rel][0], validas[rel][1]))
     return out
 
-def ui_calcular(*sels):
+def ui_calcular(*sels, _sel_a_rutas=_sel_a_rutas, _fmt=_fmt):
     items = _sel_a_rutas(*sels)
     if not items:
         return "Nada marcado."
     return f"Marcados: {len(items)} archivo(s) → se liberarían **{_fmt(sum(i[2] for i in items))}**."
 
-def ui_pedir_confirmacion(*sels):
+
+# ── UI nativa del notebook (ipywidgets) ────────────────────────
+_cat0, _, _ = _escanear()
+_usados0 = _en_uso()
+
+disco_html = W.HTML(_disk_html())
+btn_ref = btn("🔄 Refrescar lista y espacio")
+
+grupos, secciones = [], []
+for _k, _titulo, _desc in _CATS:
+    cg = selmulti(options=_choices(_cat0[_k], _usados0))
+    grupos.append(cg)
+    secciones.append(col(md(f"**{_titulo}** — {_desc}"), cg))
+
+calc_md = md("Nada marcado.")
+btn_borrar = btn("🗑️ Eliminar los marcados…")
+btn_borrar.button_style = "danger"          # variante "stop" del original
+confirm_md = md("")
+btn_si = btn("✅ Sí, eliminar definitivamente")
+btn_si.button_style = "danger"              # variante "stop" del original
+btn_no = btn("↩️ Cancelar")
+confirm_box = col(confirm_md, row(btn_si, btn_no))
+confirm_box.layout.display = "none"         # Group(visible=False) del original
+resultado = out("Resultado", lines=8)
+
+def ui_pedir_confirmacion(*sels, _sel_a_rutas=_sel_a_rutas, _en_uso=_en_uso, _fmt=_fmt,
+                          confirm_box=confirm_box, confirm_md=confirm_md):
     items = _sel_a_rutas(*sels)
     if not items:
-        return gr.update(visible=False), "ℹ️ No has marcado ningún archivo."
+        confirm_box.layout.display = "none"
+        set_value(confirm_md, "ℹ️ No has marcado ningún archivo.")
+        return
     usados = _en_uso()
     lineas = [f"- `{fn}` — {_fmt(sz)}" + ("  ⚠️ **está configurado en el proyecto activo**" if fn in usados else "")
               for _, fn, sz in items]
-    md = ("### ¿Eliminar definitivamente?\n" + "\n".join(lineas) +
-          f"\n\n**Total a liberar: {_fmt(sum(i[2] for i in items))}.** Esta acción no se puede deshacer "
-          "(para volver a tenerlos habría que descargarlos de nuevo, y eso requiere internet activado).")
-    return gr.update(visible=True), md
+    texto = ("### ¿Eliminar definitivamente?\n" + "\n".join(lineas) +
+             f"\n\n**Total a liberar: {_fmt(sum(i[2] for i in items))}.** Esta acción no se puede deshacer "
+             "(para volver a tenerlos habría que descargarlos de nuevo, y eso requiere internet activado).")
+    confirm_box.layout.display = ""
+    set_value(confirm_md, texto)
 
-def ui_cancelar():
-    return gr.update(visible=False), "Cancelado. No se borró nada."
+def ui_cancelar(*, confirm_box=confirm_box, confirm_md=confirm_md):
+    confirm_box.layout.display = "none"
+    set_value(confirm_md, "Cancelado. No se borró nada.")
 
-def ui_borrar(*sels):
+def ui_borrar(*sels, _sel_a_rutas=_sel_a_rutas, _LM_DIR=_LM_DIR, _fmt=_fmt, _free=_free,
+              _disk_html=_disk_html, _updates=_updates,
+              resultado=resultado, disco_html=disco_html,
+              confirm_box=confirm_box, confirm_md=confirm_md, grupos=tuple(grupos)):
+    def _refrescar_grupos():
+        for w, ch in zip(grupos, _updates()):
+            update_dd(w, ch, [])
     items = _sel_a_rutas(*sels)
     if not items:
-        return ("ℹ️ No había nada válido que borrar.", _disk_html(), gr.update(visible=False), "", *_updates())
+        set_value(resultado, "ℹ️ No había nada válido que borrar.")
+        set_value(disco_html, _disk_html())
+        confirm_box.layout.display = "none"
+        set_value(confirm_md, "")
+        _refrescar_grupos()
+        return
     antes = _free("/kaggle/working")
     res, liberado = [], 0
     for rel, fn, sz in items:
@@ -178,43 +229,44 @@ def ui_borrar(*sels):
         log("[LIMPIADOR QWEN-IMAGE] " + " | ".join(r for r in res if r))
     except Exception:
         pass
-    return ("\n".join(res), _disk_html(), gr.update(visible=False), "", *_updates())
+    set_value(resultado, "\n".join(res))
+    set_value(disco_html, _disk_html())
+    confirm_box.layout.display = "none"
+    set_value(confirm_md, "")
+    _refrescar_grupos()
 
-def ui_refrescar():
-    return (_disk_html(), *_updates(), "Nada marcado.")
+def ui_refrescar(_disk_html=_disk_html, _updates=_updates,
+                 disco_html=disco_html, calc_md=calc_md, grupos=tuple(grupos)):
+    set_value(disco_html, _disk_html())
+    for w, ch in zip(grupos, _updates()):
+        update_dd(w, ch, [])
+    set_value(calc_md, "Nada marcado.")
 
-# ── Interfaz ────────────────────────────────────────────────
-_cat0, _, _ = _escanear()
-_usados0 = _en_uso()
+# recálculo de lo marcado al cambiar cualquier selección (cg.change del original)
+def _al_calcular(_ch=None, ui_calcular=ui_calcular, grupos=tuple(grupos), calc_md=calc_md):
+    set_value(calc_md, ui_calcular(*[g.value for g in grupos]))
+for cg in grupos:
+    cg.observe(_al_calcular, names="value")
 
-with gr.Blocks(title="🧹 Limpiador Qwen-Image") as demo_clean:
-    gr.Markdown("## 🧹 Limpiador de modelos Qwen-Image\n"
-                "Marca los modelos que quieras eliminar. **Tú decides**: nada se borra hasta que confirmes.")
-    disco_html = gr.HTML(_disk_html())
-    btn_ref = gr.Button("🔄 Refrescar lista y espacio", variant="secondary")
+bind(btn_borrar, lambda _f=ui_pedir_confirmacion, _gs=tuple(grupos): _f(*[g.value for g in _gs]))
+bind(btn_no, ui_cancelar)
+bind(btn_si, lambda _f=ui_borrar, _gs=tuple(grupos): _f(*[g.value for g in _gs]))
+bind(btn_ref, ui_refrescar)
 
-    grupos = []
-    for k, titulo, desc in _CATS:
-        with gr.Group():
-            gr.Markdown(f"**{titulo}** — {desc}")
-            cg = gr.CheckboxGroup(choices=_choices(_cat0[k], _usados0), value=[], label="",
-                                  show_label=False)
-        grupos.append(cg)
+demo_clean = col(
+    inject_css(),
+    L("🧹 Limpiador de modelos Qwen-Image",
+      "Marca los modelos que quieras eliminar. **Tú decides**: nada se borra hasta que confirmes.",
+      kind="gt-title"),
+    disco_html,
+    btn_ref,
+    *secciones,
+    calc_md,
+    btn_borrar,
+    confirm_box,
+    resultado,
+)
 
-    calc_md = gr.Markdown("Nada marcado.")
-    btn_borrar = gr.Button("🗑️ Eliminar los marcados…", variant="stop")
-    with gr.Group(visible=False) as confirm_box:
-        confirm_md = gr.Markdown("")
-        with gr.Row():
-            btn_si = gr.Button("✅ Sí, eliminar definitivamente", variant="stop")
-            btn_no = gr.Button("↩️ Cancelar", variant="secondary")
-    resultado = gr.Textbox(label="Resultado", interactive=False, lines=8)
-
-    for cg in grupos:
-        cg.change(ui_calcular, grupos, [calc_md])
-    btn_borrar.click(ui_pedir_confirmacion, grupos, [confirm_box, confirm_md])
-    btn_no.click(ui_cancelar, [], [confirm_box, confirm_md])
-    btn_si.click(ui_borrar, grupos, [resultado, disco_html, confirm_box, confirm_md] + grupos)
-    btn_ref.click(ui_refrescar, [], [disco_html] + grupos + [calc_md])
-
-demo_clean.queue().launch(share=True, prevent_thread_lock=True, show_error=True)
+# Si la UI principal ya está abierta, esta app entra como pestaña extra;
+# si no, se muestra inline bajo la celda.
+montar_extra("🧹 Limpiador Qwen", demo_clean)

@@ -227,13 +227,13 @@ def guardar_plantilla(meta: dict) -> None:
 # ═══════════════════════════════════════════════════════════════
 PROMPT_1_CREACION_BASE = (
     "Créame una imagen de {ART_UNA} {SUJETO} {ATRACTIV} de unos {EDAD} años vestid{CONCORD} "
-    "para un concurso de talentos de canto {VESTUARIO}, plano cercano de su torso y rostro, "
+    "para un concurso de talentos de canto {VESTUARIO}, es una imagen maestra sobre un personage, plano cercano de su torso y rostro en La mitad Isquierda y Plano de cuerpo completo de frente en la mitad derecha donde se vea todo su cuerpo y zapatos, "
     "que esté de frente a la cámara, micrófono en su mano derecha y cerca de su boca, exprecion del rostro tranquilo y relajado, "
     "azul plano, no puede tener microfonos en sus orejas ni audifonos,no puede tener ningun audicular en sus orejas o cualquier elemento tecnologico en sus orejas, máximo realismo, resolución 9:16."
 )
 
 PROMPT_2_CUERPO_COMPLETO = (
-    "Plano donde se pueda ver todo su cuerpo y zapatos, resolución 9:16."
+    "Plano donde se pueda ver todo su cuerpo y zapatos."
 )
 
 PROMPT_3_INTERCAMBIO_PLANTILLA = (
@@ -300,7 +300,7 @@ def render_prompt_5s(personaje_key: str, direccion: str = None) -> str:
 # 8.4 — PROMPT LIPSYNC DE CANCIÓN (15s)
 # ═══════════════════════════════════════════════════════════════
 PROMPT_LIPSYNC_CANCION = (
-    "Sincronización labial natural, que el fondo esté animado, máximo realismo, emociones "
+    "Sincronización labial natural con la letra de la canción, que el fondo esté animado, máximo realismo, emociones "
     "naturales al cantar."
 )
 
@@ -324,14 +324,18 @@ REGLAS OBLIGATORIAS E INVIOLABLES:
 2. DISTRIBUCIÓN DE VOZ: el 65-70% del tiempo total de habla debe ser del CONCURSANTE. Los jueces
    solo hacen preguntas breves (máximo 1-2 frases cada intervención).
 3. El concursante se presenta, cuenta su historia personal (dificultades superadas, por qué canta,
-   qué significa este momento para {el_ella}), y genera conexión emocional real con el espectador.
-4. Los jueces intervienen con preguntas cortas y naturales: "¿Cómo te llamas?", "¿Por qué has venido
-   hoy?", "¿Qué vas a cantar?", reacciones breves de sorpresa o ternura.
+   qué significa este momento para {el_ella}), y genera conexión emocional real con el espectador, nunca abla soble la letra espesifica de la canción que cantará.
+4. Los jueces intervienen con preguntas cortas y naturales: "¿Cómo te llamas?", "¿Por qué te presentas 
+   hoy?", reacciones breves de sorpresa o ternura Pero Los jueses no saben que talento es el que tiene el 
+   concursante asi que no pueden preguntarles cosas como "que vas a canta" a menos que ya el Les aya dicho el ba a cantar,
+   Siempre un mismo juez deve hacer Las primeras dos preguntas como "¿Cómo te llamas?" y "¿Por qué te presentas 
+   a Got Talen España?" Puede ser cualquiera de los 4 jueces El primero que pregunte y ya despues Los demas jueces 
+   si pueden preguntarle cosas porque asi funcionan normalmente los programas de show.
 5. FRAGMENTOS: cada fragmento de texto (hablado por una sola persona) debe poder decirse en MÁXIMO
-   15 SEGUNDOS (LTX-Video no puede sincronizar labios en clips más largos). Estima ~2.5 palabras
+   15 SEGUNDOS (LTX-Video no puede sincronizar labios en clips más largos). Estima ~1.5 palabras
    por segundo en español hablado pausado y emotivo.
-6. DURACIÓN TOTAL: la suma de duraciones estimadas de todos los fragmentos debe rondar los 3.5
-   MINUTOS (210 segundos), nunca menos de 120 segundos.
+6. DURACIÓN TOTAL: la suma de duraciones estimadas de todos los fragmentos debe rondar los 4
+   MINUTOS (240 segundos), nunca menos de 160 segundos.
 7. TONO: cálido, humano, que genere empatía y conmueva. Nada de humor forzado ni cinismo.
 8. Concordancia de género: usa "{el_ella}" y las concordancias correctas para {concursante_articulado(personaje_key)}
    en TODO el guion.
@@ -370,10 +374,11 @@ REGLAS OBLIGATORIAS E INVIOLABLES:
    comentan la historia personal del concursante, y generan un CIERRE EMOTIVO que conecte con el
    público (ej. reflexiones sobre la superación, el talento, la segunda oportunidad).
 4. Al menos un juez debe mencionar explícitamente la historia personal del concursante para reforzar
-   la empatía.
-5. FRAGMENTOS: cada fragmento debe poder decirse en MÁXIMO 15 SEGUNDOS. Estima ~2.5 palabras por
+   la empatía, y el concursante normalente responde muchas veses disiendo "Gracias", "Gracias a todos", "Muchas gracias",
+   nunca ningun juez abla soble la letra espesifica de la canción que cantó el concurzante y el tampoco.
+5. FRAGMENTOS: cada fragmento debe poder decirse en MÁXIMO 15 SEGUNDOS. Estima ~1.5 palabras por
    segundo en español hablado pausado y emotivo.
-6. DURACIÓN TOTAL: la suma debe rondar los 3.5 MINUTOS (210 segundos), nunca menos de 120 segundos.
+6. DURACIÓN TOTAL: la suma debe rondar los 4 MINUTOS (240 segundos), nunca menos de 160 segundos.
 7. TONO: cálido, sincero, emotivo, con un cierre que resuene y conmueva, apto para mayores de 40 años.
 8. Concordancia de género: usa "{el_ella}" y las concordancias correctas para
    {concursante_articulado(personaje_key)} en TODO el guion.

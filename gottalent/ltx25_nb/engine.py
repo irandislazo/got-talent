@@ -43,7 +43,6 @@ MODELS_DIR = os.environ.get("LTX25_MODELS_DIR", "/kaggle/tmp/ltx25_models")
 GEMMA_DIR = os.path.join(MODELS_DIR, "gemma4-12b-ltx-v1")
 TRANSFORMER_FILE = os.path.join(MODELS_DIR, "ltx-2.5-22b-distilled_diffusion_model_int8_convrot.safetensors")
 GEMMA_FILE = os.path.join(GEMMA_DIR, "gemma4-12b-ltx-v1_int8_convrot.safetensors")
-SERVER_PORT = 7860
 FPS = 24
 # "t2v": text / image → video with generated audio. "a2v": lip-sync avatar (reference image + your audio → video).
 # "msr": multi-subject reference (up to 4 subjects + a background → one video, with LiconStudio's MSR V2 LoRA).
@@ -268,6 +267,14 @@ def _patch(rel_path, old, new, marker, regex=False):
 
 _LTX = "models/ltx2/"
 _FIXES = [
+    # The handler imports Wan2GP's web UI (alias "gr") for toast notifications; the pipeline is headless:
+    # stub it out so the isolated venv does not need those packages.
+    (_LTX + "ltx2_handler.py", r"^import \w+ as gr[ \t]*$",
+     "class _GrStubMeta(type):  # AIQ webui stub\n"
+     "    def __getattr__(cls, _n):\n"
+     "        return lambda *a, **k: None\n"
+     "class gr(metaclass=_GrStubMeta):\n"
+     "    pass\n", "# AIQ webui stub", True),
     # The distilled pipeline hard-codes BF16: read it from a module variable instead (FP16 or BF16, see PIPELINE_DTYPE).
     (_LTX + "ltx_pipelines/distilled.py", r"^(\s+)(self\.)?dtype = torch\.(bfloat16|float16)(  # AIQ fp16)?$",
      r"\1\2dtype = AIQ_PIPELINE_DTYPE  # AIQ dtype", "# AIQ dtype", True),

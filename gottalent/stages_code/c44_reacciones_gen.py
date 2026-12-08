@@ -6,6 +6,11 @@
 import random as _rg_random
 import tempfile as _rg_tf
 
+try:
+    from gottalent.ui_kit import *
+except ImportError:
+    from ui_kit import *   # notebook: ui_kit.py en la misma carpeta
+
 RG_PROMPT_GT = ("La persona mantiene tranquila y relajada mirando hacia el frente todo el tiempo con expresion de "
                 "emocion y asombro mientras sonrriendo a gusto, sin dialogos, ")
 RG_PROMPT_LV_GIRANDO = ("Couch escuchando con mucha atención , El Couch pulza la esfera roja  grande  que esta delante de \n"
@@ -155,106 +160,147 @@ def _rg_estilo(tpl):
     try: return "La Voz" if cargar_plantilla(tpl).get("estilo") == "la_voz" else "Got Talent"
     except Exception: return "Got Talent"
 
-def build_reacciones_gen_ui(tpl_dd, tick_e3=None):
-    """Se llama dentro del gr.Blocks (pestaña Etapa 3). Crea componentes pequeños y cablea sus eventos."""
-    with gr.Accordion("😮 Reacciones de jueces — generar con LTX (alternativa a subirlas)", open=False):
-        gr.Markdown("Genera clips 5 s por juez; se guardan en la plantilla igual que los subidos y el timeline los usa sin cambios. "
-                    "Cada tanda **reemplaza** los clips «gen_» anteriores de ese juez/tipo (los que subiste no se tocan).")
-        with gr.Row():
-            d_res = gr.Dropdown(label="📐 Resolución reacciones", choices=list(LTX_RES_CHOICES) + [r for r in ("768p", "1080p") if r not in LTX_RES_CHOICES], value=LTX_UI_CFG["far_res"])
-            d_asp = gr.Dropdown(label="📏 Aspect ratio (reacciones)", choices=LTX_ASPECT_CHOICES, value=LTX_UI_CFG["far_aspect"],
-                                info="Auto sigue la imagen de referencia. Solo aplica si eliges 1080p/768p/720p/540p/480p.")
-            d_dur = gr.Dropdown(label="⏱️ Duración de cada reacción", choices=["2s", "3s", "5s"], value=f"{int(LTX_UI_CFG['far_dur'])}s")
-        _RG_CFG.update(res=d_res.value, aspect=d_asp.value, dur=d_dur.value)
-        d_res.change(lambda v: _RG_CFG.update(res=v), [d_res], [])
-        d_asp.change(lambda v: _RG_CFG.update(aspect=v), [d_asp], [])
-        d_dur.change(lambda v: _RG_CFG.update(dur=v), [d_dur], [])
-        modo = gr.Radio(["Got Talent", "La Voz"], value="Got Talent", label="Tipo de plantilla (se ajusta solo al elegirla)")
-        tick = gr.State(0)
-        # ── Got Talent ──
-        with gr.Group(visible=True) as g_gt:
-            n_gt = gr.Slider(2, 12, value=6, step=2, label="Reacciones por juez (mitad en 1ª mitad, mitad en 2ª)")
-            gt_img, gt_pr = [], []
-            with gr.Row():
-                for j in range(1, 5):
-                    with gr.Column(min_width=120):
-                        gt_img.append(gr.Image(label=f"Juez {j}", type="filepath", height=110, sources=["upload"]))
-                        gt_pr.append(gr.Textbox(value=RG_PROMPT_GT, lines=3, max_lines=3, show_label=False, container=False))
-            with gr.Row():
-                gt_b = [gr.Button(f"▶️ J{j}", size="sm") for j in range(1, 5)]
-                gt_all = gr.Button("🚀 Generar todos (Got Talent)", variant="primary", size="sm")
-        # ── La Voz ──
-        with gr.Group(visible=False) as g_lv:
-            with gr.Row():
-                n_a = gr.Slider(1, 8, value=3, step=1, label="Antes de girarse / juez")
-                n_g = gr.Slider(1, 8, value=4, step=1, label="Girándose / juez")
-                n_d = gr.Slider(1, 8, value=3, step=1, label="Ya girado / juez")
-            lv_ia, lv_id, lv_pa, lv_pg, lv_pd = [], [], [], [], []
-            with gr.Row():
-                for j in range(1, 5):
-                    with gr.Column(min_width=140):
-                        gr.Markdown(f"**Juez {j}**")
-                        with gr.Row():
-                            lv_ia.append(gr.Image(label="Antes", type="filepath", height=90, sources=["upload"]))
-                            lv_id.append(gr.Image(label="Girado", type="filepath", height=90, sources=["upload"]))
-                        lv_pa.append(gr.Textbox(value=RG_PROMPT_LV_ANTES, lines=2, max_lines=2, label="Prompt antes", container=True))
-                        lv_pg.append(gr.Textbox(value=RG_PROMPT_LV_GIRANDO, lines=2, max_lines=2, label="Prompt girando"))
-                        lv_pd.append(gr.Textbox(value=RG_PROMPT_LV_GIRADO, lines=2, max_lines=2, label="Prompt girado"))
-            with gr.Row():
-                lv_b = [gr.Button(f"▶️ J{j}", size="sm") for j in range(1, 5)]
-                lv_all = gr.Button("🚀 Generar todos (La Voz)", variant="primary", size="sm")
-        status = gr.Textbox(label="Estado reacciones generadas", interactive=False, lines=2)
 
-        # ── Lista: ver / regenerar uno o varios ──
-        gr.Markdown("**Clips generados** — marca varios y regenera, o usa 🔄 en cada uno.")
-        btn_ref = gr.Button("🔄 Actualizar lista", size="sm")
-        sel = gr.CheckboxGroup(label="Seleccionados", choices=[], value=[])
-        with gr.Row():
-            b_sel = gr.Button("🔁 Regenerar seleccionados", size="sm", variant="secondary")
-            b_selall = gr.Button("☑️ Marcar todos", size="sm")
+def build_reacciones_gen_ui(tpl_dd, tpl_val_fn):
+    """Panel de reacciones de jueces generadas con LTX (alternativa a subirlas).
+    Devuelve el widget listo para insertarlo en la pestaña Etapa 3."""
+    d_res = dd("📐 Resolución reacciones",
+               list(LTX_RES_CHOICES) + [r for r in ("768p", "1080p") if r not in LTX_RES_CHOICES],
+               value=LTX_UI_CFG["far_res"])
+    d_asp = dd("📏 Aspect ratio (reacciones)", LTX_ASPECT_CHOICES, value=LTX_UI_CFG["far_aspect"])
+    d_dur = dd("⏱️ Duración de cada reacción", ["2s", "3s", "5s"],
+               value=f"{int(LTX_UI_CFG['far_dur'])}s")
+    _RG_CFG.update(res=d_res.value, aspect=d_asp.value, dur=d_dur.value)
+    d_res.observe(lambda _c: _RG_CFG.update(res=d_res.value), names="value")
+    d_asp.observe(lambda _c: _RG_CFG.update(aspect=d_asp.value), names="value")
+    d_dur.observe(lambda _c: _RG_CFG.update(dur=d_dur.value), names="value")
 
-        @gr.render(inputs=[tick, tpl_dd])
-        def _panel(_t, tpl):
-            rows = _rg_list(tpl)
-            if not rows: gr.Markdown("_Aún no hay reacciones generadas._"); return
-            for k in range(0, len(rows), 4):
-                with gr.Row():
-                    for c in rows[k:k + 4]:
-                        with gr.Column(min_width=150):
-                            gr.Video(value=c["path"], height=100, interactive=False, show_label=False)
-                            gr.Markdown(f"J{c['juez']} · {_RG_LBL.get(c['tipo'], c['tipo'])} · {os.path.basename(c['path'])[-9:-4]}")
-                            b = gr.Button("🔄", size="sm")
-                            b.click(lambda t, _p=c["path"]: _rg_regen(t, [_p]), [tpl_dd], [status])
+    modo = radio("Tipo de plantilla (se ajusta solo al elegirla)", ["Got Talent", "La Voz"],
+                 value="Got Talent")
 
-        def _choices(tpl):
-            ch = [(f"J{c['juez']} {_RG_LBL.get(c['tipo'], '')} {os.path.basename(c['path'])[-9:-4]}", c["path"]) for c in _rg_list(tpl)]
-            return gr.update(choices=ch, value=[])
-        def _bump_(n): return (n or 0) + 1
+    # ── Got Talent ──
+    n_gt = slider("Reacciones por juez (mitad en 1ª mitad, mitad en 2ª)", 2, 12, 6, step=2)
+    gt_img, gt_pr = [], []
+    gt_cols = []
+    for j in range(1, 5):
+        im = upload(f"Juez {j}", accept=".png,.jpg,.jpeg")
+        pr = text(value=RG_PROMPT_GT, rows=3)
+        gt_img.append(im); gt_pr.append(pr)
+        gt_cols.append(col(im, pr))
 
-        # eventos
-        tpl_dd.change(lambda t: _rg_estilo(t), [tpl_dd], [modo])
-        modo.change(lambda m: (gr.update(visible=m == "Got Talent"), gr.update(visible=m == "La Voz")), [modo], [g_gt, g_lv])
-        tail = lambda ev: ev.then(_bump_, [tick], [tick]).then(_choices, [tpl_dd], [sel])
+    def _gt_run(juezes):
+        def _f():
+            tpl = tpl_val_fn()
+            b = _rg_prep(tpl)
+            return _rg_run(b, _rg_gt_jobs(b, [upload_first(x) for x in gt_img],
+                                          [x.value for x in gt_pr], n_gt.value, juezes))
+        return _rg_exec(_f)
+    gt_b = [btn(f"▶️ J{j}", small=True) for j in range(1, 5)]
+    gt_all = btn("🚀 Generar todos (Got Talent)", small=True, primary=True)
+    for j, b in enumerate(gt_b, 1):
+        bind(b, lambda _j=j: _gt_run([_j]))
+    bind(gt_all, lambda: _gt_run([1, 2, 3, 4]))
+    g_gt = col(row(*gt_cols), row(*gt_b, gt_all))
 
-        def _gt(tpl, n, *a, juezes):
-            def _f():
-                b = _rg_prep(tpl); return _rg_run(b, _rg_gt_jobs(b, a[:4], a[4:8], n, juezes))
-            return _rg_exec(_f)
-        gt_in = [tpl_dd, n_gt] + gt_img + gt_pr
-        for j, b in enumerate(gt_b, 1):
-            tail(b.click(lambda *a, _j=j: _gt(*a, juezes=[_j]), gt_in, [status]))
-        tail(gt_all.click(lambda *a: _gt(*a, juezes=[1, 2, 3, 4]), gt_in, [status]))
+    # ── La Voz ──
+    n_a = slider("Antes de girarse / juez", 1, 8, 3)
+    n_g = slider("Girándose / juez", 1, 8, 4)
+    n_d = slider("Ya girado / juez", 1, 8, 3)
+    lv_ia, lv_id, lv_pa, lv_pg, lv_pd = [], [], [], [], []
+    lv_cols = []
+    for j in range(1, 5):
+        ia = upload("Antes", accept=".png,.jpg,.jpeg")
+        idd = upload("Girado", accept=".png,.jpg,.jpeg")
+        pa = text("Prompt antes", value=RG_PROMPT_LV_ANTES, rows=2)
+        pg = text("Prompt girando", value=RG_PROMPT_LV_GIRANDO, rows=2)
+        pd = text("Prompt girado", value=RG_PROMPT_LV_GIRADO, rows=2)
+        lv_ia.append(ia); lv_id.append(idd)
+        lv_pa.append(pa); lv_pg.append(pg); lv_pd.append(pd)
+        lv_cols.append(col(L(f"**Juez {j}**"), row(ia, idd), pa, pg, pd))
 
-        def _lv(tpl, na, ng, nd, *a, juezes):
-            def _f():
-                b = _rg_prep(tpl)
-                return _rg_run(b, _rg_lv_jobs(b, a[0:4], a[4:8], a[8:12], a[12:16], a[16:20], na, ng, nd, juezes))
-            return _rg_exec(_f)
-        lv_in = [tpl_dd, n_a, n_g, n_d] + lv_ia + lv_id + lv_pa + lv_pg + lv_pd
-        for j, b in enumerate(lv_b, 1):
-            tail(b.click(lambda *a, _j=j: _lv(*a, juezes=[_j]), lv_in, [status]))
-        tail(lv_all.click(lambda *a: _lv(*a, juezes=[1, 2, 3, 4]), lv_in, [status]))
+    def _lv_run(juezes):
+        def _f():
+            tpl = tpl_val_fn()
+            b = _rg_prep(tpl)
+            return _rg_run(b, _rg_lv_jobs(b, [upload_first(x) for x in lv_ia],
+                                           [upload_first(x) for x in lv_id],
+                                           [x.value for x in lv_pa], [x.value for x in lv_pg],
+                                           [x.value for x in lv_pd],
+                                           n_a.value, n_g.value, n_d.value, juezes))
+        return _rg_exec(_f)
+    lv_b = [btn(f"▶️ J{j}", small=True) for j in range(1, 5)]
+    lv_all = btn("🚀 Generar todos (La Voz)", small=True, primary=True)
+    for j, b in enumerate(lv_b, 1):
+        bind(b, lambda _j=j: _lv_run([_j]))
+    bind(lv_all, lambda: _lv_run([1, 2, 3, 4]))
+    g_lv = col(row(n_a, n_g, n_d), row(*lv_cols), row(*lv_b, lv_all))
 
-        btn_ref.click(_bump_, [tick], [tick]).then(_choices, [tpl_dd], [sel])
-        b_sel.click(lambda t, s: _rg_regen(t, s or []), [tpl_dd, sel], [status])
-        b_selall.click(lambda t: gr.update(value=[c["path"] for c in _rg_list(t)]), [tpl_dd], [sel])
+    status = out("Estado reacciones generadas", lines=2)
+
+    def _switch_modo(_c=None):
+        es_gt = (modo.value == "Got Talent")
+        g_gt.layout.display = "" if es_gt else "none"
+        g_lv.layout.display = "none" if es_gt else ""
+    modo.observe(_switch_modo, names="value")
+    _switch_modo()
+
+    # ── Lista: ver / regenerar uno o varios ──
+    sel = selmulti("Seleccionados", [])
+    btn_ref = btn("🔄 Actualizar lista", small=True)
+    b_sel = btn("🔁 Regenerar seleccionados", small=True)
+    b_selall = btn("☑️ Marcar todos", small=True)
+
+    def _sel_choices():
+        tpl = tpl_val_fn()
+        return [(f"J{c['juez']} {_RG_LBL.get(c['tipo'], '')} {os.path.basename(c['path'])[-9:-4]}", c["path"])
+                for c in _rg_list(tpl)]
+    def _refresh_sel():
+        update_dd(sel, _sel_choices(), [])
+    _refresh_sel()
+
+    def _on_sel():
+        tpl = tpl_val_fn()
+        return _rg_regen(tpl, list(sel.value) or [])
+    bind(b_sel, _on_sel, outputs=[status], after=[_refresh_sel, lambda: refresher.refresh()])
+
+    def _marcar_todos(_e):
+        ch = _sel_choices()
+        update_dd(sel, ch, [p for _l, p in ch])
+    b_selall.on_click(_marcar_todos)
+    btn_ref.on_click(lambda _e: (_refresh_sel(), refresher.refresh()))
+
+    def _builder():
+        tpl = tpl_val_fn()
+        rows = _rg_list(tpl)
+        if not rows:
+            return [md("_Aún no hay reacciones generadas._")]
+        kids = []
+        for k in range(0, len(rows), 4):
+            cells = []
+            for c in rows[k:k + 4]:
+                b = btn("🔄", small=True)
+                b.on_click(lambda _e, _t=tpl, _p=c["path"]: set_value(status, _rg_regen(_t, [_p])))
+                cells.append(col(video_w(c["path"]),
+                                  md(f"J{c['juez']} · {_RG_LBL.get(c['tipo'], c['tipo'])} · "
+                                     f"{os.path.basename(c['path'])[-9:-4]}"), b))
+            kids.append(row(*cells))
+        return kids
+    refresher = Refresher(_builder)
+
+    # la plantilla activa cambia el tipo de panel (Got Talent / La Voz)
+    if tpl_dd is not None:
+        tpl_dd.observe(lambda _c: set_value(modo, _rg_estilo(tpl_val_fn())), names="value")
+
+    return accordion(
+        "😮 Reacciones de jueces — generar con LTX (alternativa a subirlas)",
+        md("Genera clips 5 s por juez; se guardan en la plantilla igual que los subidos y el timeline los usa sin cambios. "
+           "Cada tanda **reemplaza** los clips «gen_» anteriores de ese juez/tipo (los que subiste no se tocan)."),
+        row(d_res, d_asp, d_dur),
+        modo,
+        g_gt, g_lv,
+        status,
+        md("**Clips generados** — marca varios y regenera, o usa 🔄 en cada uno."),
+        row(btn_ref, b_sel, b_selall),
+        sel,
+        refresher,
+        open=False)

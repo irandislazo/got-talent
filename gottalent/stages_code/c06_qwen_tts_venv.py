@@ -5,7 +5,7 @@
 #   Qwen3-TTS NO instala ni modifica dependencias del entorno principal.
 #
 # El proyecto utiliza varios backends con requisitos incompatibles
-# (Wan2GP/LTX, Whisper, Qwen, Gradio, etc.). Por eso Qwen se ejecuta
+# (Wan2GP/LTX, Whisper, Qwen, etc.). Por eso Qwen se ejecuta
 # en un proceso Python independiente con un virtualenv propio.
 #
 # STACK INTERNO QWEN — basado en el notebook AIQUEST:
@@ -499,7 +499,7 @@ def _ensure_qwen_isolated_environment() -> bool:
             _run_qwen_venv_command([
                 QWEN_TTS_PYTHON, "-m", "pip", "install", "-q", "--no-cache-dir",
                 "transformers==4.57.3", "huggingface-hub==0.36.0", "accelerate==1.12.0",
-                "gradio==6.4.0", "librosa", "soundfile", "sox", "onnxruntime", "einops"
+                "librosa", "soundfile", "sox", "onnxruntime", "einops"
             ])
             _run_qwen_venv_command([
                 QWEN_TTS_PYTHON, "-m", "pip", "install", "-q", "--no-cache-dir", "--no-deps", "qwen-tts==0.0.5"

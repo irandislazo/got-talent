@@ -7,9 +7,14 @@
 # - Opcional: voz del concursante (pequeña) y excluir la carpeta tmp.
 # - Solo LEE tu proyecto. No modifica nada. Todas las funciones llevan prefijo _xp_ / xp_
 #   para no pisar nombres de otras celdas.
+# - UI 100% nativa del notebook (ipywidgets): sin servidores ni enlaces externos.
 # ═══════════════════════════════════════════════════════════════
 import os, json, time, shutil, zipfile
-import gradio as gr
+
+try:
+    from gottalent.ui_kit import *
+except ImportError:
+    from ui_kit import *   # notebook: ui_kit.py en la misma carpeta
 
 _XP_OUT   = globals().get("OUTPUT_DIR") or "/kaggle/working/VideoAutomationProject"
 _XP_VID   = os.path.realpath(globals().get("VIDEOS_DIR") or f"{_XP_OUT}/videos")
@@ -26,7 +31,23 @@ _XP_SUBDIRS = list((globals().get("PLANTILLA_SUBDIRS") or {
 _XP_DESTINOS = ["/kaggle/tmp/exportaciones", "/kaggle/working/exportaciones"]
 _XP_SIN_COMPRIMIR = (".mp4", ".wav", ".mp3", ".png", ".jpg", ".jpeg", ".webp", ".mov", ".zip", ".gz", ".safetensors")
 for _d in _XP_DESTINOS:
-    os.makedirs(_d, exist_ok=True)
+    try:
+        os.makedirs(_d, exist_ok=True)
+    except OSError:
+        pass   # fuera de Kaggle la ruta no se puede crear; allí se crea igual
+
+# Progreso: callback simple (fracción, desc) que actualiza la caja «Progreso»
+# de la UI nativa mientras corre una tarea larga en hilo de fondo.
+class _xp_progreso:
+    def __init__(self, cb=None):
+        self.cb = cb
+
+    def __call__(self, frac, desc=""):
+        if self.cb:
+            try:
+                self.cb(frac, desc)
+            except Exception:
+                pass
 
 def _xp_fmt(n):
     return f"{n/1024**3:.2f} GB" if n >= 1024**3 else f"{n/1024**2:.1f} MB"
@@ -135,7 +156,7 @@ def xp_resumen(nombre, excluir_tmp, incl_voz):
     txt += f"\n\n💾 Libre en /kaggle/tmp: {_xp_fmt(libre)}"
     return txt
 
-def xp_exportar(nombre, excluir_tmp, incl_voz, destino, progress=gr.Progress()):
+def xp_exportar(nombre, excluir_tmp, incl_voz, destino, progress=_xp_progreso()):
     if not nombre:
         return "⚠️ Elige un video.", None
     if destino not in _XP_DESTINOS:
@@ -190,31 +211,70 @@ def xp_exportar(nombre, excluir_tmp, incl_voz, destino, progress=gr.Progress()):
     return "\n".join(msg), zip_final
 
 def xp_refrescar(excluir_tmp, incl_voz):
+    """→ (opciones [(etiqueta, nombre), ...], nombre, resumen) para la UI nativa."""
     ch = _xp_choices()
     val = ch[0][1] if ch else None
-    return gr.update(choices=ch, value=val), xp_resumen(val, excluir_tmp, incl_voz)
+    return ch, val, xp_resumen(val, excluir_tmp, incl_voz)
 
+# ───────────────────────── UI ─────────────────────────
 _ch0 = _xp_choices()
 _v0 = _ch0[0][1] if _ch0 else None
-with gr.Blocks(title="📤 Exportar video") as demo_exportar:
-    gr.Markdown("## 📤 Exportar un video para continuarlo en otra cuenta\n"
-                "Los assets de la plantilla **no** se exportan (los vuelves a subir en la otra cuenta).")
-    with gr.Row():
-        dd_video = gr.Dropdown(choices=_ch0, value=_v0, label="Video a exportar", scale=4)
-        btn_ref = gr.Button("🔄 Refrescar", scale=1)
-    with gr.Row():
-        chk_tmp = gr.Checkbox(value=True, label="Excluir carpeta tmp (temporales, se regeneran)")
-        chk_voz = gr.Checkbox(value=True, label="Incluir voz del concursante (pequeña)")
-    dd_dest = gr.Dropdown(choices=_XP_DESTINOS, value=_XP_DESTINOS[0],
-                          label="Dónde guardar el .zip (/kaggle/tmp = más espacio, no persiste · /kaggle/working = persiste como output)")
-    resumen = gr.Markdown(xp_resumen(_v0, True, True))
-    btn_exp = gr.Button("📤 Exportar", variant="primary")
-    salida = gr.Textbox(label="Resultado", interactive=False, lines=6)
-    archivo = gr.File(label="Descargar .zip", interactive=False)
 
-    for comp in (dd_video, chk_tmp, chk_voz):
-        comp.change(xp_resumen, [dd_video, chk_tmp, chk_voz], [resumen])
-    btn_ref.click(xp_refrescar, [chk_tmp, chk_voz], [dd_video, resumen])
-    btn_exp.click(xp_exportar, [dd_video, chk_tmp, chk_voz, dd_dest], [salida, archivo])
+def _xp_ruta(w, p):
+    """Muestra la ruta del .zip exportado en una etiqueta de ruta del kit."""
+    w.value = f"<div class='gt-path'>{p or '—'}</div>"
 
-demo_exportar.queue().launch(share=True, prevent_thread_lock=True, show_error=True, allowed_paths=_XP_DESTINOS)
+def _xp_build():
+    dd_video = dd("Video a exportar", _ch0, value=_v0)
+    btn_ref  = btn("🔄 Refrescar")
+    chk_tmp  = chk("Excluir carpeta tmp (temporales, se regeneran)", True)
+    chk_voz  = chk("Incluir voz del concursante (pequeña)", True)
+    dd_dest  = dd("Dónde guardar el .zip (/kaggle/tmp = más espacio, no persiste · /kaggle/working = persiste como output)",
+                  _XP_DESTINOS, value=_XP_DESTINOS[0])
+    resumen  = md(xp_resumen(_v0, True, True))
+    btn_exp  = btn("📤 Exportar", primary=True)
+    progreso = out("Progreso", lines=1)
+    salida   = out("Resultado", lines=6)
+    lbl_zip  = md("💾 **Descargar .zip** (también desde el explorador de archivos del notebook):")
+    ruta_zip = path_label()
+
+    def _ver_resumen(_c=None):
+        set_value(resumen, xp_resumen(dd_video.value, chk_tmp.value, chk_voz.value))
+
+    for _w in (dd_video, chk_tmp, chk_voz):
+        _w.observe(_ver_resumen, names="value")
+
+    def _refrescar():
+        ch, v, r = xp_refrescar(chk_tmp.value, chk_voz.value)
+        update_dd(dd_video, ch, v)
+        set_value(resumen, r)
+    bind(btn_ref, _refrescar)
+
+    def _exportar():
+        msg, zpath = xp_exportar(dd_video.value, chk_tmp.value, chk_voz.value, dd_dest.value,
+                                 progress=_xp_progreso(lambda f, d: set_value(progreso, d)))
+        set_value(salida, msg)
+        _xp_ruta(ruta_zip, zpath)
+    bind(btn_exp, _exportar)
+
+    return col(
+        inject_css(),
+        L("📤 Exportar un video para continuarlo en otra cuenta",
+          "Los assets de la plantilla **no** se exportan (los vuelves a subir en la otra cuenta).",
+          kind="gt-title"),
+        row(dd_video, btn_ref),
+        row(chk_tmp, chk_voz),
+        dd_dest,
+        resumen,
+        btn_exp,
+        progreso,
+        salida,
+        lbl_zip,
+        ruta_zip,
+    )
+
+demo_exportar = _xp_build()
+
+# Si la UI principal ya está abierta, esta app entra como pestaña extra;
+# si no, se muestra inline bajo la celda.
+montar_extra("📤 Exportar video", demo_exportar)

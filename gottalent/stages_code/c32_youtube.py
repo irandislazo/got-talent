@@ -5,11 +5,16 @@
 #  - Todo editable antes de subir; ajustes por canal que se autorrellenan
 #  - Subida resumible, miniatura, lista de reproducción, programación
 # No instala nada ni modifica otras celdas.
+# UI 100% nativa del notebook (ipywidgets): sin servidores ni enlaces.
 # ═══════════════════════════════════════════════════════════════
 import os, sys, json, re, time, mimetypes, subprocess, threading, tempfile
 from datetime import datetime, timezone
 import requests
-import gradio as gr
+
+try:
+    from gottalent.ui_kit import *
+except ImportError:
+    from ui_kit import *   # notebook: ui_kit.py en la misma carpeta
 
 CONFIG_DIR  = "/kaggle/working/yt_uploader"          # ← contiene secretos/tokens
 CONFIG_PATH = os.path.join(CONFIG_DIR, "config.json")
@@ -145,11 +150,11 @@ def _xk_json(system_prompt, user_prompt, model_id):
 
 def ai_generate(prompt, ctx, model_name, n, tags_cur, footer, lang):
     if not (prompt or "").strip():
-        raise gr.Error("Escribe el prompt / idea del video.")
+        raise RuntimeError("Escribe el prompt / idea del video.")
     models = _xk_models()
     model_id = models.get(model_name) or globals().get("DEFAULT_XKIRO_TEXT_MODEL_ID")
     if not model_id:
-        raise gr.Error("No hay modelo xKiro disponible (ejecuta la celda de xKiro primero).")
+        raise RuntimeError("No hay modelo xKiro disponible (ejecuta la celda de xKiro primero).")
     n = int(n or 6)
     system = ("Eres un experto en SEO y estrategia de YouTube. "
               "Respondes ÚNICAMENTE con JSON válido, sin markdown ni texto extra.")
@@ -172,7 +177,7 @@ Formato exacto:
     try:
         data = _xk_json(system, user, model_id)
     except Exception as e:
-        raise gr.Error(f"xKiro falló: {e}")
+        raise RuntimeError(f"xKiro falló: {e}")
     titles, seen = [], set()
     for t in data.get("titles", []):
         t = _clean_text(str(t)).strip('"“”')[:100]
@@ -191,11 +196,11 @@ Formato exacto:
         if len(h) > 1: hs.append(h)
     if hs:
         desc += "\n\n" + " ".join(hs)
-    return (gr.Radio(choices=titles, value=None), desc, ", ".join(merged),
+    return (titles, desc, ", ".join(merged),
             f"✅ {len(titles)} títulos generados con {model_name or model_id}. Elige uno abajo.")
 
 def _skip():
-    return gr.skip() if hasattr(gr, "skip") else gr.update()
+    return SKIP
 
 def pick_title(t):
     return t if t else _skip()
@@ -247,12 +252,12 @@ def video_info(sel, man, upl):
 
 def extract_frame(sel, man, upl, sec):
     p = _resolve_video(sel, man, upl)
-    if not p: raise gr.Error("Elige un video primero.")
+    if not p: raise RuntimeError("Elige un video primero.")
     out = os.path.join(tempfile.gettempdir(), f"yt_thumb_{int(time.time())}.jpg")
     r = subprocess.run(["ffmpeg", "-y", "-ss", str(float(sec or 0)), "-i", p, "-frames:v", "1",
                         "-vf", "scale=1280:-2", "-q:v", "3", out], capture_output=True, text=True)
     if r.returncode != 0 or not os.path.isfile(out):
-        raise gr.Error("No se pudo extraer el frame.")
+        raise RuntimeError("No se pudo extraer el frame.")
     return out
 
 def _prep_thumb(path):
@@ -425,13 +430,13 @@ def do_upload(alias, vsel, vman, vupl, title, desc, tags, privacy, cat, lang, ki
 def dev_start(alias, cid, csec, state):
     alias, cid, csec = (alias or "").strip(), (cid or "").strip(), (csec or "").strip()
     if not (alias and cid and csec):
-        raise gr.Error("Rellena alias, Client ID y Client Secret.")
+        raise RuntimeError("Rellena alias, Client ID y Client Secret.")
     r = requests.post("https://oauth2.googleapis.com/device/code",
                       data={"client_id": cid, "scope": OAUTH_SCOPE}, timeout=30)
     j = r.json()
     if "device_code" not in j:
-        raise gr.Error(f"Google rechazó la solicitud: {j.get('error')} {j.get('error_description', '')}. "
-                       "¿El cliente es de tipo «TV y dispositivos de entrada limitada»?")
+        raise RuntimeError(f"Google rechazó la solicitud: {j.get('error')} {j.get('error_description', '')}. "
+                           "¿El cliente es de tipo «TV y dispositivos de entrada limitada»?")
     state = {"alias": alias, "cid": cid, "csec": csec, "device_code": j["device_code"],
              "interval": int(j.get("interval", 5)), "exp": time.time() + int(j.get("expires_in", 1800))}
     md = (f"### Autoriza el canal «{alias}»\n"
@@ -448,7 +453,7 @@ def _channels_md():
                      f"`{c.get('channel_id', '')}`" for a, c in cfg["channels"].items())
 
 def dev_finish(state):
-    if not state: raise gr.Error("Primero pulsa «Pedir código».")
+    if not state: raise RuntimeError("Primero pulsa «Pedir código».")
     interval, tok = state["interval"], None
     while time.time() < state["exp"]:
         j = requests.post("https://oauth2.googleapis.com/token", data={
@@ -459,10 +464,10 @@ def dev_finish(state):
         err = j.get("error")
         if err == "authorization_pending": time.sleep(interval); continue
         if err == "slow_down": interval += 5; time.sleep(interval); continue
-        raise gr.Error(f"Autorización fallida: {err} {j.get('error_description', '')}")
-    if not tok: raise gr.Error("El código expiró. Pide uno nuevo.")
+        raise RuntimeError(f"Autorización fallida: {err} {j.get('error_description', '')}")
+    if not tok: raise RuntimeError("El código expiró. Pide uno nuevo.")
     if not tok.get("refresh_token"):
-        raise gr.Error("Google no devolvió refresh_token. Revoca el acceso de la app en tu cuenta y repite.")
+        raise RuntimeError("Google no devolvió refresh_token. Revoca el acceso de la app en tu cuenta y repite.")
     cfg = _load_cfg()
     alias = state["alias"]
     old = cfg["channels"].get(alias, {})
@@ -486,11 +491,10 @@ def dev_finish(state):
             msg += " ⚠️ La cuenta elegida no tiene canal de YouTube."
     except Exception as e:
         msg += f" ⚠️ No se pudo leer el canal: {e}"
-    return (msg, gr.Dropdown(choices=_ch_choices(), value=alias),
-            gr.Dropdown(choices=_ch_choices(), value=alias), _channels_md(), None)
+    return (msg, alias, alias, _channels_md(), None)
 
 def verify_channel(alias):
-    if not alias: raise gr.Error("Elige un canal.")
+    if not alias: raise RuntimeError("Elige un canal.")
     info = _channel_info(alias)
     if not info: return "⚠️ Token válido pero la cuenta no tiene canal."
     cfg = _load_cfg()
@@ -500,16 +504,15 @@ def verify_channel(alias):
     return f"✅ «{alias}» funciona → {info['title']} ({info['id']})"
 
 def delete_channel(alias, confirm):
-    if not alias: raise gr.Error("Elige un canal.")
-    if not confirm: raise gr.Error("Marca la casilla de confirmación.")
+    if not alias: raise RuntimeError("Elige un canal.")
+    if not confirm: raise RuntimeError("Marca la casilla de confirmación.")
     cfg = _load_cfg()
     cfg["channels"].pop(alias, None)
     if cfg["last_channel"] == alias: cfg["last_channel"] = ""
     _save_cfg(cfg); _TOK.pop(alias, None)
     ch = _ch_choices()
     first = ch[0][1] if ch else None
-    return (f"🗑️ Canal «{alias}» eliminado.", gr.Dropdown(choices=ch, value=first),
-            gr.Dropdown(choices=ch, value=first), _channels_md())
+    return (f"🗑️ Canal «{alias}» eliminado.", first, first, _channels_md())
 
 # ───────────────────────── Perfiles por canal ─────────────────────────
 def on_channel_change(ch):
@@ -523,7 +526,7 @@ def on_channel_change(ch):
 
 def save_defaults(ch, *vals):
     if not ch or ch not in _load_cfg()["channels"]:
-        raise gr.Error("Elige un canal primero.")
+        raise RuntimeError("Elige un canal primero.")
     d = dict(zip(PROF_KEYS, vals))
     d["n_titles"] = int(d.get("n_titles") or 6)
     cfg = _load_cfg()
@@ -532,12 +535,12 @@ def save_defaults(ch, *vals):
     return f"💾 Predeterminados guardados para «{ch}» (se autorrellenarán en los próximos videos)."
 
 def load_playlists(ch, current):
-    if not ch: raise gr.Error("Elige un canal.")
+    if not ch: raise RuntimeError("Elige un canal.")
     r = requests.get(f"{YT_API}/playlists", params={"part": "snippet", "mine": "true", "maxResults": 50},
                      headers=_auth(ch), timeout=30)
-    if r.status_code != 200: raise gr.Error(_yt_err(r))
+    if r.status_code != 200: raise RuntimeError(_yt_err(r))
     items = [("— ninguna —", "")] + [(i["snippet"]["title"], i["id"]) for i in r.json().get("items", [])]
-    return gr.Dropdown(choices=items, value=current or "")
+    return items
 
 # ───────────────────────── UI ─────────────────────────
 CATEGORIES = [("Cine y animación", "1"), ("Autos", "2"), ("Música", "10"), ("Mascotas", "15"),
@@ -552,133 +555,257 @@ _ch0 = _ch_choices()
 _last0 = _cfg0["last_channel"] if _cfg0["last_channel"] in _cfg0["channels"] else (_ch0[0][1] if _ch0 else None)
 _models0 = list(_xk_models().keys())
 
-with gr.Blocks(title="Subida a YouTube") as demo_yt:
-    gr.Markdown("# 📺 Subida a YouTube — multi-canal + xKiro")
-    with gr.Tabs():
-        # ───────── TAB SUBIR ─────────
-        with gr.Tab("📤 Subir video"):
-            with gr.Row():
-                ch_dd = gr.Dropdown(choices=_ch_choices(), value=_last0, label="Canal", scale=3)
-            gr.Markdown("### 1) Video")
-            with gr.Row():
-                vid_dd = gr.Dropdown(choices=_scan_videos(), value=None, label="Videos encontrados en el servidor", scale=4)
-                vid_ref = gr.Button("🔄", scale=1)
-            with gr.Row():
-                vid_man = gr.Textbox(label="…o ruta manual", placeholder="/kaggle/working/.../video.mp4")
-                vid_up = gr.File(label="…o subir archivo (lento por el túnel)", type="filepath", file_types=["video"])
-            vid_info = gr.Textbox(label="Info del video", interactive=False, lines=2)
+# ── Widgets: 📤 Subir video ─────────────────────────────────────
+ch_dd = dd("Canal", _ch0, _last0)
 
-            gr.Markdown("### 2) Texto con xKiro")
-            with gr.Accordion("🤖 Generar títulos, descripción y tags", open=True):
-                prompt_tb = gr.Textbox(label="Prompt / idea del video", lines=4,
-                                       placeholder="Ej: Final de Got Talent con cantante tímida que sorprende a los jueces con una balada…")
-                ctx_tb = gr.Textbox(label="Contexto del canal (se guarda por canal)", lines=2,
-                                    placeholder="Tono, público objetivo, estilo, palabras clave fijas…")
-                with gr.Row():
-                    model_dd = gr.Dropdown(choices=_models0, value=(_models0[0] if _models0 else None),
-                                           label="Modelo xKiro", allow_custom_value=True)
-                    ntitles_sl = gr.Slider(3, 10, value=6, step=1, label="Nº de títulos")
-                gen_btn = gr.Button("✨ Generar con xKiro", variant="primary")
-                ai_status = gr.Markdown()
-                titles_rd = gr.Radio(choices=[], label="Títulos sugeridos (elige uno → pasa al campo Título)")
-            title_tb = gr.Textbox(label="Título (máx. 100)", max_lines=2)
-            desc_tb = gr.Textbox(label="Descripción (máx. 5000 bytes)", lines=12)
-            tags_tb = gr.Textbox(label="Etiquetas (separadas por coma)", lines=2)
-
-            gr.Markdown("### 3) Ajustes de publicación")
-            with gr.Row():
-                privacy_rd = gr.Radio([("Privado", "private"), ("No listado", "unlisted"), ("Público", "public")],
-                                      value="private", label="Visibilidad")
-                category_dd = gr.Dropdown(CATEGORIES, value="22", label="Categoría")
-                lang_dd = gr.Dropdown(LANGS, value="es", label="Idioma", allow_custom_value=True)
-            with gr.Row():
-                kids_cb = gr.Checkbox(label="Hecho para niños", value=False)
-                synth_cb = gr.Checkbox(label="Contenido alterado/sintético (IA)", value=True)
-                embed_cb = gr.Checkbox(label="Permitir insertar", value=True)
-                stats_cb = gr.Checkbox(label="Estadísticas públicas", value=True)
-                notify_cb = gr.Checkbox(label="Notificar a suscriptores", value=False)
-            license_rd = gr.Radio([("YouTube estándar", "youtube"), ("Creative Commons", "creativeCommon")],
-                                  value="youtube", label="Licencia")
-            with gr.Row():
-                playlist_dd = gr.Dropdown(choices=[("— ninguna —", "")], value="", allow_custom_value=True,
-                                          label="Lista de reproducción (ID)", scale=4)
-                pl_btn = gr.Button("🔄 Cargar listas del canal", scale=1)
-            with gr.Row():
-                sched_tb = gr.Textbox(label="Programar (opcional) AAAA-MM-DD HH:MM", placeholder="2026-10-15 18:30")
-                tz_tb = gr.Textbox(label="Zona horaria", value="UTC", placeholder="America/New_York")
-            footer_tb = gr.Textbox(label="Pie fijo de descripción (se añade al generar con xKiro)", lines=3,
-                                   placeholder="Redes, enlaces, avisos legales…")
-
-            gr.Markdown("### 4) Miniatura (opcional)")
-            with gr.Row():
-                thumb_img = gr.Image(label="Miniatura (JPG/PNG ≤ 2 MB)", type="filepath", height=220)
-                with gr.Column():
-                    frame_sec = gr.Number(value=3, label="Segundo del frame a extraer", precision=1)
-                    frame_btn = gr.Button("🎞️ Extraer frame del video")
-
-            with gr.Row():
-                save_btn = gr.Button("💾 Guardar ajustes como predeterminados del canal")
-                up_btn = gr.Button("🚀 SUBIR A YOUTUBE", variant="primary")
-            save_msg = gr.Markdown()
-            up_status = gr.Textbox(label="Estado de la subida", lines=8, interactive=False)
-            gr.Markdown("**Últimas subidas**")
-            hist_md = gr.Markdown(_history_md())
-
-        # ───────── TAB CANALES ─────────
-        with gr.Tab("🔑 Canales / APIs"):
-            with gr.Accordion("📘 Cómo obtener Client ID / Secret (una vez por proyecto)", open=False):
-                gr.Markdown(
-                    "1. console.cloud.google.com → crea un proyecto → **APIs y servicios → Biblioteca** → activa **YouTube Data API v3**.\n"
-                    "2. **Pantalla de consentimiento OAuth** → pásala a **«En producción»** (en «Pruebas» el token caduca a los 7 días).\n"
-                    "3. **Credenciales → Crear → ID de cliente OAuth** → tipo **«TV y dispositivos de entrada limitada»**.\n"
-                    "4. Copia Client ID y Client Secret aquí. Puedes reutilizar el mismo cliente para varios canales; "
-                    "al autorizar, Google te deja elegir el canal.")
-            with gr.Row():
-                new_alias = gr.Textbox(label="Alias del canal", placeholder="Mi canal principal")
-                new_cid = gr.Textbox(label="Client ID", value=_cfg0["last_client"].get("client_id", ""))
-                new_csec = gr.Textbox(label="Client Secret", type="password",
-                                      value=_cfg0["last_client"].get("client_secret", ""))
-            dev_state = gr.State(None)
-            start_btn = gr.Button("1️⃣ Pedir código de autorización")
-            dev_md = gr.Markdown()
-            finish_btn = gr.Button("2️⃣ ✅ Ya autoricé → guardar canal", variant="primary")
-            conn_msg = gr.Markdown()
-            gr.Markdown("### Canales guardados")
-            channels_md = gr.Markdown(_channels_md())
-            with gr.Row():
-                manage_dd = gr.Dropdown(choices=_ch_choices(), value=_last0, label="Canal")
-                verify_btn = gr.Button("🔍 Verificar")
-                del_cb = gr.Checkbox(label="Confirmo borrar", value=False)
-                del_btn = gr.Button("🗑️ Eliminar canal")
-            manage_msg = gr.Markdown()
-
-    # ───────── Cableado ─────────
-    PROF_COMPS = [privacy_rd, category_dd, lang_dd, tags_tb, footer_tb, kids_cb, synth_cb, embed_cb,
-                  stats_cb, license_rd, notify_cb, playlist_dd, ctx_tb, tz_tb, model_dd, ntitles_sl]
-
-    ch_dd.change(on_channel_change, ch_dd, PROF_COMPS)
-    demo_yt.load(on_channel_change, ch_dd, PROF_COMPS)
-    vid_ref.click(lambda: gr.Dropdown(choices=_scan_videos(), value=None), None, vid_dd)
-    for _c in (vid_dd, vid_man, vid_up):
-        _c.change(video_info, [vid_dd, vid_man, vid_up], vid_info)
-    gen_btn.click(ai_generate, [prompt_tb, ctx_tb, model_dd, ntitles_sl, tags_tb, footer_tb, lang_dd],
-                  [titles_rd, desc_tb, tags_tb, ai_status])
-    titles_rd.change(pick_title, titles_rd, title_tb)
-    save_btn.click(save_defaults, [ch_dd] + PROF_COMPS, save_msg)
-    frame_btn.click(extract_frame, [vid_dd, vid_man, vid_up, frame_sec], thumb_img)
-    pl_btn.click(load_playlists, [ch_dd, playlist_dd], playlist_dd)
-    up_btn.click(do_upload,
-                 [ch_dd, vid_dd, vid_man, vid_up, title_tb, desc_tb, tags_tb, privacy_rd, category_dd,
-                  lang_dd, kids_cb, synth_cb, embed_cb, stats_cb, license_rd, notify_cb, playlist_dd,
-                  sched_tb, tz_tb, thumb_img],
-                 [up_status, hist_md])
-    start_btn.click(dev_start, [new_alias, new_cid, new_csec, dev_state], [dev_md, dev_state])
-    finish_btn.click(dev_finish, dev_state, [conn_msg, ch_dd, manage_dd, channels_md, dev_state])
-    verify_btn.click(verify_channel, manage_dd, manage_msg)
-    del_btn.click(delete_channel, [manage_dd, del_cb], [manage_msg, ch_dd, manage_dd, channels_md])
-
+vid_dd = dd("Videos encontrados en el servidor", _scan_videos())
 try:
-    demo_yt.close()   # si re-ejecutas la celda, cierra solo ESTA UI (no las otras)
+    vid_dd.index = None          # sin selección inicial (equivale a value=None)
 except Exception:
     pass
-demo_yt.queue().launch(share=True, prevent_thread_lock=True, show_error=True)
+vid_ref = btn("🔄", small=True)
+vid_man = text("…o ruta manual", placeholder="/kaggle/working/.../video.mp4")
+vid_up = upload("…o subir archivo", accept="video/*")
+vid_info = out("Info del video", lines=2)
+
+prompt_tb = text("Prompt / idea del video", rows=4,
+                 placeholder="Ej: Final de Got Talent con cantante tímida que sorprende a los jueces con una balada…")
+ctx_tb = text("Contexto del canal (se guarda por canal)", rows=2,
+              placeholder="Tono, público objetivo, estilo, palabras clave fijas…")
+model_dd = combo("Modelo xKiro", _models0, value=(_models0[0] if _models0 else ""))
+ntitles_sl = slider("Nº de títulos", minimum=3, maximum=10, value=6, step=1)
+gen_btn = btn("✨ Generar con xKiro", primary=True)
+ai_status = md()
+titles_rd = radio("Títulos sugeridos (elige uno → pasa al campo Título)", options=[])
+title_tb = text("Título (máx. 100)")
+desc_tb = text("Descripción (máx. 5000 bytes)", rows=12)
+tags_tb = text("Etiquetas (separadas por coma)", rows=2)
+
+privacy_rd = radio("Visibilidad",
+                   [("Privado", "private"), ("No listado", "unlisted"), ("Público", "public")],
+                   value="private")
+category_dd = dd("Categoría", CATEGORIES, "22")
+lang_dd = combo("Idioma", [v for _n, v in LANGS], value="es")
+kids_cb = chk("Hecho para niños", False)
+synth_cb = chk("Contenido alterado/sintético (IA)", True)
+embed_cb = chk("Permitir insertar", True)
+stats_cb = chk("Estadísticas públicas", True)
+notify_cb = chk("Notificar a suscriptores", False)
+license_rd = radio("Licencia",
+                   [("YouTube estándar", "youtube"), ("Creative Commons", "creativeCommon")],
+                   value="youtube")
+playlist_dd = combo("Lista de reproducción (ID)", [""], value="")
+pl_btn = btn("🔄 Cargar listas del canal")
+sched_tb = text("Programar (opcional) AAAA-MM-DD HH:MM", placeholder="2026-10-15 18:30")
+tz_tb = text("Zona horaria", value="UTC", placeholder="America/New_York")
+footer_tb = text("Pie fijo de descripción (se añade al generar con xKiro)", rows=3,
+                 placeholder="Redes, enlaces, avisos legales…")
+
+thumb_up = upload("Miniatura (JPG/PNG ≤ 2 MB)", accept=".jpg,.jpeg,.png")
+thumb_img = img_w()
+thumb_msg = md()
+_THUMB = {"path": None}   # ruta actual de la miniatura (equivale al filepath de la imagen)
+frame_sec = num("Segundo del frame a extraer", value=3, integer=False)
+frame_btn = btn("🎞️ Extraer frame del video")
+
+save_btn = btn("💾 Guardar ajustes como predeterminados del canal")
+up_btn = btn("🚀 SUBIR A YOUTUBE", primary=True)
+save_msg = md()
+up_status = out("Estado de la subida", lines=8)
+hist_md = md(_history_md())
+
+# ── Widgets: 🔑 Canales / APIs ──────────────────────────────────
+new_alias = text("Alias del canal", placeholder="Mi canal principal")
+new_cid = text("Client ID", value=_cfg0["last_client"].get("client_id", ""))
+new_csec = W.Password(description="Client Secret",
+                      value=_cfg0["last_client"].get("client_secret", ""),
+                      layout=W.Layout(min_width="220px"))
+_DEV = {"state": None}    # estado del flujo OAuth (alias + device_code)
+start_btn = btn("1️⃣ Pedir código de autorización")
+dev_md = md()
+finish_btn = btn("2️⃣ ✅ Ya autoricé → guardar canal", primary=True)
+conn_msg = md()
+channels_md = md(_channels_md())
+manage_dd = dd("Canal", _ch_choices(), _last0)
+verify_btn = btn("🔍 Verificar")
+del_cb = chk("Confirmo borrar", False)
+del_btn = btn("🗑️ Eliminar canal")
+manage_msg = md()
+
+# ───────────────────────── Cableado ─────────────────────────
+PROF_COMPS = [privacy_rd, category_dd, lang_dd, tags_tb, footer_tb, kids_cb, synth_cb, embed_cb,
+              stats_cb, license_rd, notify_cb, playlist_dd, ctx_tb, tz_tb, model_dd, ntitles_sl]
+
+def _apply_profile(ch):
+    """Aplica el perfil del canal a los 16 controles de PROF_COMPS."""
+    for w, v in zip(PROF_COMPS, on_channel_change(ch)):
+        set_value(w, v)
+
+# ch_dd.change / demo_yt.load → aplicar perfil del canal seleccionado
+ch_dd.observe(lambda _ch: _apply_profile(ch_dd.value), names="value")
+
+# vid_ref.click → recargar la lista de videos encontrados
+def _w_vid_ref():
+    update_dd(vid_dd, _scan_videos(), SKIP)
+    try:
+        vid_dd.index = None
+    except Exception:
+        pass
+bind(vid_ref, _w_vid_ref)
+
+# vid_dd / vid_man / vid_up change → info del video
+def _w_vid_info():
+    set_value(vid_info, video_info(vid_dd.value, vid_man.value, upload_first(vid_up)))
+for _c in (vid_dd, vid_man):
+    _c.observe(lambda _ch: _w_vid_info(), names="value")
+vid_up.observe(lambda _ch: _w_vid_info(), names="value")
+
+# gen_btn.click → generar títulos/descripción/tags con xKiro
+def _w_gen():
+    titles, desc, tags, status = ai_generate(
+        prompt_tb.value, ctx_tb.value, model_dd.value, ntitles_sl.value,
+        tags_tb.value, footer_tb.value, lang_dd.value)
+    titles_rd.options = list(titles) if titles else []
+    try:
+        titles_rd.value = None
+    except Exception:
+        pass
+    set_value(desc_tb, desc)
+    set_value(tags_tb, tags)
+    return status
+bind(gen_btn, _w_gen, outputs=[ai_status])
+
+# titles_rd.change → el título elegido pasa al campo Título
+titles_rd.observe(lambda ch: set_value(title_tb, pick_title(ch["new"])), names="value")
+
+# save_btn.click → guardar predeterminados del canal
+def _w_save():
+    return save_defaults(ch_dd.value, *[w.value for w in PROF_COMPS])
+bind(save_btn, _w_save, outputs=[save_msg])
+
+# frame_btn.click → extraer frame del video como miniatura
+def _w_frame():
+    p = extract_frame(vid_dd.value, vid_man.value, upload_first(vid_up), frame_sec.value)
+    _THUMB["path"] = p
+    set_value(thumb_img, p)
+    return ""
+bind(frame_btn, _w_frame, outputs=[thumb_msg])
+
+# thumb_up change → miniatura subida a mano
+def _w_thumb_up(_ch):
+    p = upload_first(thumb_up)
+    if p:
+        _THUMB["path"] = p
+        set_value(thumb_img, p)
+thumb_up.observe(_w_thumb_up, names="value")
+
+# pl_btn.click → cargar las listas de reproducción del canal
+def _w_playlists():
+    items = load_playlists(ch_dd.value, playlist_dd.value)
+    update_dd(playlist_dd, items, playlist_dd.value or "")
+bind(pl_btn, _w_playlists)
+
+# up_btn.click → subir a YouTube (generador: progreso + historial)
+def _w_upload():
+    return do_upload(ch_dd.value, vid_dd.value, vid_man.value, upload_first(vid_up),
+                     title_tb.value, desc_tb.value, tags_tb.value, privacy_rd.value,
+                     category_dd.value, lang_dd.value, kids_cb.value, synth_cb.value,
+                     embed_cb.value, stats_cb.value, license_rd.value, notify_cb.value,
+                     playlist_dd.value, sched_tb.value, tz_tb.value, _THUMB["path"])
+bind(up_btn, _w_upload, outputs=[up_status, hist_md])
+
+# start_btn.click → pedir código de autorización (OAuth dispositivo)
+def _w_dev_start():
+    txt, st = dev_start(new_alias.value, new_cid.value, new_csec.value, _DEV.get("state"))
+    _DEV["state"] = st
+    return txt
+bind(start_btn, _w_dev_start, outputs=[dev_md])
+
+# finish_btn.click → canjear el código y guardar el canal
+def _w_dev_finish():
+    msg, ch_v, mg_v, chs_md, st = dev_finish(_DEV.get("state"))
+    _DEV["state"] = st
+    update_dd(ch_dd, _ch_choices(), ch_v)
+    update_dd(manage_dd, _ch_choices(), mg_v)
+    set_value(channels_md, chs_md)
+    return msg
+bind(finish_btn, _w_dev_finish, outputs=[conn_msg])
+
+# verify_btn.click → verificar token del canal
+bind(verify_btn, lambda: verify_channel(manage_dd.value), outputs=[manage_msg])
+
+# del_btn.click → eliminar canal (con confirmación)
+def _w_del():
+    msg, ch_v, mg_v, chs_md = delete_channel(manage_dd.value, del_cb.value)
+    update_dd(ch_dd, _ch_choices(), ch_v)
+    update_dd(manage_dd, _ch_choices(), mg_v)
+    set_value(channels_md, chs_md)
+    return msg
+bind(del_btn, _w_del, outputs=[manage_msg])
+
+# ───────────────────────── Montaje ─────────────────────────
+_tab_subir = col(
+    row(ch_dd),
+    L("1) Video"),
+    row(vid_dd, vid_ref),
+    vid_man,
+    vid_up,
+    vid_info,
+    L("2) Texto con xKiro"),
+    accordion("🤖 Generar títulos, descripción y tags",
+              col(prompt_tb, ctx_tb, row(model_dd, ntitles_sl), gen_btn, ai_status, titles_rd),
+              open=True),
+    title_tb,
+    desc_tb,
+    tags_tb,
+    L("3) Ajustes de publicación"),
+    row(privacy_rd, category_dd, lang_dd),
+    row(kids_cb, synth_cb, embed_cb, stats_cb, notify_cb),
+    license_rd,
+    row(playlist_dd, pl_btn),
+    row(sched_tb, tz_tb),
+    footer_tb,
+    L("4) Miniatura (opcional)"),
+    row(col(thumb_up, thumb_img), col(frame_sec, frame_btn, thumb_msg)),
+    row(save_btn, up_btn),
+    save_msg,
+    up_status,
+    md("**Últimas subidas**"),
+    hist_md,
+)
+
+_tab_canales = col(
+    accordion("📘 Cómo obtener Client ID / Secret (una vez por proyecto)",
+              md("1. console.cloud.google.com → crea un proyecto → **APIs y servicios → Biblioteca** → "
+                 "activa **YouTube Data API v3**.\n"
+                 "2. **Pantalla de consentimiento OAuth** → pásala a **«En producción»** "
+                 "(en «Pruebas» el token caduca a los 7 días).\n"
+                 "3. **Credenciales → Crear → ID de cliente OAuth** → tipo "
+                 "**«TV y dispositivos de entrada limitada»**.\n"
+                 "4. Copia Client ID y Client Secret aquí. Puedes reutilizar el mismo cliente para "
+                 "varios canales; al autorizar, Google te deja elegir el canal."),
+              open=False),
+    row(new_alias, new_cid, new_csec),
+    start_btn,
+    dev_md,
+    finish_btn,
+    conn_msg,
+    L("Canales guardados"),
+    channels_md,
+    row(manage_dd, verify_btn, del_cb, del_btn),
+    manage_msg,
+)
+
+demo_yt = col(
+    inject_css(),
+    L("📺 Subida a YouTube — multi-canal + xKiro", kind="gt-title"),
+    accordion("📤 Subir video", _tab_subir, open=True),
+    accordion("🔑 Canales / APIs", _tab_canales, open=False),
+)
+
+# demo_yt.load(...) → aplica el perfil del canal inicial a los ajustes
+_apply_profile(ch_dd.value)
+
+# Si la UI principal ya está abierta, esta app entra como pestaña extra;
+# si no, se muestra inline bajo la celda.
+montar_extra("📺 YouTube", demo_yt)
