@@ -6,14 +6,9 @@
 # - Importar: desde .zip (subido, detectado o por ruta) o carpeta (p. ej. Dataset de Kaggle).
 #   Si ya existe una plantilla con el mismo nombre eliges: no tocar / sobrescribir / fusionar.
 # - Exportar solo LEE tu proyecto. Funciones con prefijo _tp_ / tp_ para no pisar otras celdas.
-# - UI 100% nativa del notebook (ipywidgets): sin servidores ni enlaces externos.
 # ═══════════════════════════════════════════════════════════════
 import os, re, json, time, shutil, zipfile
-
-try:
-    from gottalent.ui_kit import *
-except ImportError:
-    from ui_kit import *   # notebook: ui_kit.py en la misma carpeta
+from gottalent import nui
 
 _TP_OUT  = globals().get("OUTPUT_DIR") or "/kaggle/working/VideoAutomationProject"
 _TP_TPL  = os.path.realpath(globals().get("PLANTILLAS_DIR") or f"{_TP_OUT}/plantillas")
@@ -31,23 +26,7 @@ _TP_BUSCAR = [("/kaggle/input", 5), ("/kaggle/tmp/exportaciones", 2),
 _TP_MODOS = ["No tocar si ya existe", "Sobrescribir (reemplaza toda la plantilla)",
              "Fusionar (añade lo que falte, conserva lo existente)"]
 for _d in _TP_DESTINOS:
-    try:
-        os.makedirs(_d, exist_ok=True)
-    except OSError:
-        pass   # fuera de Kaggle la ruta no se puede crear; allí se crea igual
-
-# Progreso: callback simple (fracción, desc) que actualiza la caja «Progreso»
-# de la UI nativa mientras corre una tarea larga en hilo de fondo.
-class _tp_progreso:
-    def __init__(self, cb=None):
-        self.cb = cb
-
-    def __call__(self, frac, desc=""):
-        if self.cb:
-            try:
-                self.cb(frac, desc)
-            except Exception:
-                pass
+    os.makedirs(_d, exist_ok=True)
 
 def _tp_fmt(n):
     return f"{n/1024**3:.2f} GB" if n >= 1024**3 else f"{n/1024**2:.1f} MB"
@@ -118,7 +97,7 @@ def tp_resumen(slug, incl_jueces):
     elif incl_jueces: t += "\n\nℹ️ No hay voces clonadas de jueces en voice_refs/jueces."
     return t + f"\n\n💾 Libre en /kaggle/tmp: {_tp_fmt(shutil.disk_usage('/kaggle/tmp').free)}"
 
-def tp_exportar(slug, incl_jueces, destino, progress=_tp_progreso()):
+def tp_exportar(slug, incl_jueces, destino, progress=nui.Progress()):
     if not slug:
         return "⚠️ Elige una plantilla.", None
     if destino not in _TP_DESTINOS:
@@ -167,10 +146,9 @@ def tp_exportar(slug, incl_jueces, destino, progress=_tp_progreso()):
     return "\n".join(msg), zip_final
 
 def tp_refrescar_export(incl_jueces):
-    """→ (opciones [(etiqueta, slug), ...], slug, resumen) para la UI nativa."""
     ch = _tp_lista()
     v = ch[0][1] if ch else None
-    return ch, v, tp_resumen(v, incl_jueces)
+    return nui.update(choices=ch, value=v), tp_resumen(v, incl_jueces)
 
 # ───────────────────────── IMPORTAR ─────────────────────────
 def _tp_escanear():
@@ -280,7 +258,7 @@ def _tp_reescribir_json(carpeta, viejo, nuevo):
                     pass
     return n
 
-def tp_importar(upload, sel, manual, modo, restaurar_jueces, progress=_tp_progreso()):
+def tp_importar(upload, sel, manual, modo, restaurar_jueces, progress=nui.Progress()):
     h = None
     stage = None
     try:
@@ -390,126 +368,46 @@ def tp_importar(upload, sel, manual, modo, restaurar_jueces, progress=_tp_progre
             shutil.rmtree(stage, ignore_errors=True)
 
 def tp_refrescar_import():
-    """→ (opciones [(etiqueta, ruta), ...], None) para la UI nativa."""
-    return _tp_escanear(), None
+    return nui.update(choices=_tp_escanear(), value=None)
 
 # ───────────────────────── UI ─────────────────────────
 _c0 = _tp_lista()
 _s0 = _c0[0][1] if _c0 else None
+with nui.Blocks(title="📦 Plantillas: exportar / importar") as demo_plantillas:
+    nui.Markdown("## 📦 Plantillas: exportar / importar entre cuentas de Kaggle")
+    with nui.Tab("📤 Exportar plantilla"):
+        with nui.Row():
+            dd_tpl = nui.Dropdown(choices=_c0, value=_s0, label="Plantilla a exportar", scale=4)
+            btn_ref = nui.Button("🔄 Refrescar", scale=1)
+        chk_jue = nui.Checkbox(value=True, label="Incluir voces clonadas de los jueces (voice_refs/jueces, archivos pequeños)")
+        dd_dest = nui.Dropdown(choices=_TP_DESTINOS, value=_TP_DESTINOS[0],
+                              label="Dónde guardar el .zip (/kaggle/tmp = más espacio, no persiste · /kaggle/working = persiste como output)")
+        resumen = nui.Markdown(tp_resumen(_s0, True))
+        btn_exp = nui.Button("📤 Exportar plantilla", variant="primary")
+        out_exp = nui.Textbox(label="Resultado", interactive=False, lines=5)
+        f_out = nui.File(label="Descargar .zip", interactive=False)
+        for comp in (dd_tpl, chk_jue):
+            comp.change(tp_resumen, [dd_tpl, chk_jue], [resumen])
+        btn_ref.click(tp_refrescar_export, [chk_jue], [dd_tpl, resumen])
+        btn_exp.click(tp_exportar, [dd_tpl, chk_jue, dd_dest], [out_exp, f_out])
+    with nui.Tab("📥 Importar plantilla"):
+        nui.Markdown("Indica el origen de **una** forma (si hay varias manda: subida → ruta escrita → lista).")
+        with nui.Row():
+            dd_org = nui.Dropdown(choices=_tp_escanear(), value=None, allow_custom_value=True, scale=4,
+                                 label="Detectado en /kaggle/input y rutas habituales (.zip o carpeta)")
+            btn_bus = nui.Button("🔄 Buscar de nuevo", scale=1)
+        tb_man = nui.Textbox(label="…o escribe la ruta de un .zip o de una carpeta", placeholder="/kaggle/input/mi-dataset/...")
+        f_sub = nui.File(label="…o sube aquí el .zip (para archivos grandes es más rápido usar un Dataset)",
+                        file_types=[".zip"], type="filepath")
+        rd_modo = nui.Radio(choices=_TP_MODOS, value=_TP_MODOS[0], label="Si ya existe una plantilla con el mismo nombre")
+        chk_rest = nui.Checkbox(value=False,
+                               label="Restaurar voces clonadas de jueces (son globales: sobrescriben las que tengas ahora)")
+        with nui.Row():
+            btn_ver = nui.Button("🔍 Ver qué contiene", variant="secondary")
+            btn_imp = nui.Button("📥 Importar plantilla", variant="primary")
+        out_imp = nui.Textbox(label="Resultado", interactive=False, lines=8)
+        btn_bus.click(tp_refrescar_import, [], [dd_org])
+        btn_ver.click(tp_inspeccionar, [f_sub, dd_org, tb_man], [out_imp])
+        btn_imp.click(tp_importar, [f_sub, dd_org, tb_man, rd_modo, chk_rest], [out_imp])
 
-def _tp_ruta(w, p):
-    """Muestra la ruta del .zip exportado en una etiqueta de ruta del kit."""
-    w.value = f"<div class='gt-path'>{p or '—'}</div>"
-
-def _tp_build():
-    # ── pestaña 📤 Exportar plantilla ──
-    dd_tpl  = dd("Plantilla a exportar", _c0, value=_s0)
-    btn_ref = btn("🔄 Refrescar")
-    chk_jue = chk("Incluir voces clonadas de los jueces (voice_refs/jueces, archivos pequeños)", True)
-    dd_dest = dd("Dónde guardar el .zip (/kaggle/tmp = más espacio, no persiste · /kaggle/working = persiste como output)",
-                 _TP_DESTINOS, value=_TP_DESTINOS[0])
-    resumen  = md(tp_resumen(_s0, True))
-    btn_exp  = btn("📤 Exportar plantilla", primary=True)
-    progreso = out("Progreso", lines=1)
-    out_exp  = out("Resultado", lines=5)
-    lbl_zip  = md("💾 **Descargar .zip** (también desde el explorador de archivos del notebook):")
-    ruta_zip = path_label()
-
-    def _ver_resumen(_c=None):
-        set_value(resumen, tp_resumen(dd_tpl.value, chk_jue.value))
-
-    dd_tpl.observe(_ver_resumen, names="value")
-    chk_jue.observe(_ver_resumen, names="value")
-
-    def _refrescar():
-        ch, v, r = tp_refrescar_export(chk_jue.value)
-        update_dd(dd_tpl, ch, v)
-        set_value(resumen, r)
-    bind(btn_ref, _refrescar)
-
-    def _exportar():
-        msg, zpath = tp_exportar(dd_tpl.value, chk_jue.value, dd_dest.value,
-                                progress=_tp_progreso(lambda f, d: set_value(progreso, d)))
-        set_value(out_exp, msg)
-        _tp_ruta(ruta_zip, zpath)
-    bind(btn_exp, _exportar)
-
-    # ── pestaña 📥 Importar plantilla ──
-    _org_map = {}   # etiqueta larga del combo → ruta real detectada
-
-    def _org_opciones(ch):
-        _org_map.clear()
-        _org_map.update({lbl: p for lbl, p in ch})
-        return [lbl for lbl, _ in ch]
-
-    dd_org  = combo("Detectado en /kaggle/input y rutas habituales (.zip o carpeta)",
-                    _org_opciones(_tp_escanear()),
-                    placeholder="elige un .zip o carpeta detectada, o escribe su ruta")
-    btn_bus = btn("🔄 Buscar de nuevo")
-    tb_man  = text("…o escribe la ruta de un .zip o de una carpeta",
-                   placeholder="/kaggle/input/mi-dataset/...")
-    f_sub   = upload("…o sube aquí el .zip (para archivos grandes es más rápido usar un Dataset)",
-                     accept=".zip")
-    rd_modo   = radio("Si ya existe una plantilla con el mismo nombre", _TP_MODOS,
-                     value=_TP_MODOS[0])
-    chk_rest  = chk("Restaurar voces clonadas de jueces (son globales: sobrescriben las que tengas ahora)",
-                    False)
-    btn_ver   = btn("🔍 Ver qué contiene")
-    btn_imp   = btn("📥 Importar plantilla", primary=True)
-    progreso2 = out("Progreso", lines=1)
-    out_imp   = out("Resultado", lines=8)
-
-    def _origen_sel():
-        # el combo muestra la etiqueta larga; los handlers esperan la ruta
-        v = (dd_org.value or "").strip()
-        return _org_map.get(v, v)
-
-    def _buscar():
-        ch, v = tp_refrescar_import()
-        update_dd(dd_org, _org_opciones(ch), v)
-    bind(btn_bus, _buscar)
-
-    def _inspeccionar():
-        return tp_inspeccionar(upload_first(f_sub), _origen_sel(), tb_man.value)
-    bind(btn_ver, _inspeccionar, outputs=[out_imp])
-
-    def _importar():
-        return tp_importar(upload_first(f_sub), _origen_sel(), tb_man.value,
-                            rd_modo.value, chk_rest.value,
-                            progress=_tp_progreso(lambda f, d: set_value(progreso2, d)))
-    bind(btn_imp, _importar, outputs=[out_imp])
-
-    tab_exp = col(
-        row(dd_tpl, btn_ref),
-        chk_jue,
-        dd_dest,
-        resumen,
-        btn_exp,
-        progreso,
-        out_exp,
-        lbl_zip,
-        ruta_zip,
-    )
-    tab_imp = col(
-        md("Indica el origen de **una** forma (si hay varias manda: subida → ruta escrita → lista)."),
-        row(dd_org, btn_bus),
-        tb_man,
-        f_sub,
-        rd_modo,
-        chk_rest,
-        row(btn_ver, btn_imp),
-        progreso2,
-        out_imp,
-    )
-    return col(
-        inject_css(),
-        L("📦 Plantillas: exportar / importar entre cuentas de Kaggle", kind="gt-title"),
-        tabs(("📤 Exportar plantilla", tab_exp),
-             ("📥 Importar plantilla", tab_imp)),
-    )
-
-demo_plantillas = _tp_build()
-
-# Si la UI principal ya está abierta, esta app entra como pestaña extra;
-# si no, se muestra inline bajo la celda.
-montar_extra("📦 Plantillas", demo_plantillas)
+demo_plantillas.launch()

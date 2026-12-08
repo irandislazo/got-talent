@@ -23,7 +23,7 @@ def _run_stage(n, i, total):
     print(f"✓ {_file(n).stem} ({time.time()-t:.0f}s)", flush=True)
 
 def run(skip=(), only=None, desde=None, ui=True, extras=True):
-    """Ejecuta setup + UI y muestra la interfaz nativa del notebook.
+    """Ejecuta setup + UI nativa (ipywidgets) bajo la celda.
     skip=[...] celdas a saltar · only=[...] solo esas · desde=N empieza en la celda N."""
     seq = list(only) if only else [n for n in S.SETUP if n not in skip]
     if desde is not None and desde in seq: seq = seq[seq.index(desde):]
@@ -32,24 +32,36 @@ def run(skip=(), only=None, desde=None, ui=True, extras=True):
     if ui: return launch_ui(extras=extras)
 
 def launch_ui(extras=True):
-    """Construye la UI principal (celda 27) y las mini-apps como pestañas extra.
-    Todo se muestra DENTRO del notebook: sin servidor ni enlaces externos."""
-    from IPython.display import display as _display
-    _exec(S.UI)                       # define demo + _main_tabs (+ display inline)
-    if extras:
-        for n, var, _t in S.EXTRA_TABS:
-            try:
-                _exec(n)              # cada mini-app se monta sola en _main_tabs
-            except BaseException:
-                print(f"⚠ Pestaña extra omitida ({_file(n).stem}):\n{traceback.format_exc()}")
-    if not NS.get("_UI_DISPLAYED"):
-        _display(NS["demo"])          # runner: mostrar la UI bajo la celda actual
-        NS["_UI_DISPLAYED"] = True
-    print(f"\n{'█'*60}\n🎬 UI LISTA (interfaz nativa del notebook — sin enlaces externos)\n{'█'*60}")
-    return NS["demo"]
+    from . import nui
+    NS["nui"] = nui
+    nui._SUPPRESS[0] = True                      # construir sin mostrar todavía
+    try:
+        _exec(S.UI)
+        if extras:
+            for n, var, _t in S.EXTRA_TABS:
+                try: _exec(n)
+                except BaseException: print(f"⚠ Pestaña extra omitida ({_file(n).stem}):\n{traceback.format_exc()}")
+        demo = NS["demo"]
+        if extras:
+            with demo:
+                with NS["_main_tabs"]:
+                    for n, var, title in S.EXTRA_TABS:
+                        b = NS.get(var)
+                        if b is None: continue
+                        try:
+                            with nui.Tab(title): b.render()
+                        except BaseException:
+                            print(f"⚠ No se pudo montar «{title}»:\n{traceback.format_exc()}")
+    finally:
+        nui._SUPPRESS[0] = False
+    demo.launch()
+    demo.start_all()
+    return demo
 
 def tool(nombre):
-    """Ejecuta una celda suelta; su UI (si tiene) se muestra inline."""
+    """Ejecuta una celda suelta; si es una mini-UI, se muestra bajo la celda."""
     n = S.TOOLS.get(nombre)
     if n is None: raise KeyError(f"Herramientas: {', '.join(S.TOOLS)}")
+    from . import nui
+    NS["nui"] = nui
     _exec(n)

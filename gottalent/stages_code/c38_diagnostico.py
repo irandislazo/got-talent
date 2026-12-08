@@ -1,7 +1,3 @@
-# ═══════════════════════════════════════════════════════════════
-# HERRAMIENTA: diagnóstico del entorno (RAM, disco, procesos,
-# conectividad con Hugging Face y estado del log).
-# ═══════════════════════════════════════════════════════════════
 import os, subprocess, shutil, psutil, importlib.metadata as md, socket, glob
 
 def hdr(t): print(f"\n── {t} " + "─"*(50-len(t)))
@@ -12,11 +8,8 @@ print(f"RAM: {vm.used/1024**3:.1f} / {vm.total/1024**3:.1f} GB ({vm.percent}%)  
 
 hdr("DISCO")
 for p in ["/kaggle/working", "/tmp"]:
-    try:
-        u = shutil.disk_usage(p)
-        print(f"{p}: libre {u.free/1024**3:.1f} GB de {u.total/1024**3:.1f} GB")
-    except Exception as e:
-        print(f"{p}: {e}")
+    u = shutil.disk_usage(p)
+    print(f"{p}: libre {u.free/1024**3:.1f} GB de {u.total/1024**3:.1f} GB")
 
 hdr("TOP PROCESOS (RAM)")
 procs = []
@@ -32,13 +25,6 @@ hdr("PROCESOS QUE PUEDEN BLOQUEAR")
 out = subprocess.run("ps aux | grep -E 'run_ltx25|qwen3_tts_worker|hf_transfer|huggingface|git clone|pip ' | grep -v grep",
                      shell=True, capture_output=True, text=True).stdout
 print(out.strip() or "ninguno")
-
-hdr("CONECTIVIDAD (descargas de modelos)")
-for host in ["huggingface.co", "cdn-media.huggingface.co"]:
-    try:
-        socket.create_connection((host, 443), timeout=5).close(); print(f"✅ {host}")
-    except Exception as e:
-        print(f"❌ {host}: {e}")
 
 hdr("LOG")
 lg = glob.glob("/kaggle/working/**/run.log", recursive=True)

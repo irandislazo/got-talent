@@ -123,50 +123,6 @@ def _ltx23_apply_patches(REPO_DIR):
     # 5. Apply Wan2GP Core Runtime Patches
     print('🔧 Applying Wan2GP runtime patches...')
 
-    # Patch 0: la interfaz web de Wan2GP (alias 'gr') no se usa aquí (pipeline
-    # headless): se sustituye por un stub vacío en TODO el repo y se quita de
-    # requirements.txt, para que el venv ni siquiera la instale.
-    import re as _re0
-    _stub0 = (
-        "class _GrStubMeta(type):  # AIQ webui stub\n"
-        "    def __getattr__(cls, _n):\n"
-        "        return lambda *a, **k: None\n"
-        "class gr(metaclass=_GrStubMeta):  # interfaz web de Wan2GP: no se usa en el pipeline\n"
-        "    pass\n"
-    )
-    _web0 = set()
-    for _root0, _dirs0, _files0 in os.walk(REPO_DIR):
-        if os.sep + ".git" in _root0:
-            continue
-        for _fn0 in _files0:
-            if not _fn0.endswith(".py"):
-                continue
-            _p0 = os.path.join(_root0, _fn0)
-            try:
-                _s0 = open(_p0, encoding="utf-8").read()
-            except Exception:
-                continue
-            def _grab0(m):
-                _web0.add(m.group(1).lower())
-                return _stub0
-            _t0 = _re0.sub(r"(?m)^import (\w+) as gr[ \t]*$", _grab0, _s0)
-            if _t0 != _s0:
-                open(_p0, "w", encoding="utf-8").write(_t0)
-    _rq0 = os.path.join(REPO_DIR, "requirements.txt")
-    if _web0 and os.path.exists(_rq0):
-        _lines0 = []
-        with open(_rq0, encoding="utf-8") as f:
-            for _l0 in f:
-                _tok0 = _re0.split(r"[\s<>=!~\[;#]", _l0.strip().split("#")[0].split(";")[0].strip(), 1)[0].lower()
-                if _tok0 and any(_tok0 == _p0 or _tok0.startswith(_p0 + "-") or _tok0.startswith(_p0 + "_")
-                                 for _p0 in _web0):
-                    continue
-                _lines0.append(_l0)
-        with open(_rq0, "w", encoding="utf-8") as f:
-            f.writelines(_lines0)
-        print(f"  ✓ Interfaz web de Wan2GP sustituida por stub ({len(_web0)} paquete(s) fuera del venv)")
-
-
     # Patch 1: ltx2.py runtime fixes
     ltx2_py = os.path.join(REPO_DIR, 'models/ltx2/ltx2.py')
     if os.path.exists(ltx2_py):
@@ -343,7 +299,6 @@ WAN2GP_DIR = os.environ.get("WAN2GP_DIR23", "/tmp/ltx23/Wan2GP")
 # Videos are saved in the working folder (/kaggle/working/outputs), visible in Kaggle's Output panel
 OUTPUT_DIR = "/tmp/ltx23/outputs"
 os.makedirs(OUTPUT_DIR, exist_ok=True)
-os.environ.setdefault("TMPDIR", os.path.join(OUTPUT_DIR, ".tmp_cache"))
 if WAN2GP_DIR not in sys.path:
     sys.path.insert(0, WAN2GP_DIR)
 if os.path.exists(WAN2GP_DIR):
@@ -761,7 +716,7 @@ offload.shared_state["_attention"] = "sdpa"
 print("\n✅ Setup complete! Distilled Audio-to-Video pipeline active.")
 sys.stdout.flush()
 
-# ==== 7. ENTRADA PARA LA AUTOMATIZACIÓN (misma UI del notebook; mismo pipeline) ====
+# ==== 7. ENTRADA PARA LA AUTOMATIZACIÓN (sustituye la UI original; mismo pipeline del notebook) ====
 def snap_frames(n, max_frames=481):
     k = max(0, round((int(n) - 1) / 8))
     return int(max(49, min(8 * k + 1, max_frames)))
@@ -957,7 +912,7 @@ def _ltx23_setup_venv():
     open(req_file, "w").write("\n".join(reqs) + "\n")
     log("[LTX-2.3] Instalando dependencias de Wan2GP en el venv...")
     _ltx23_pip(pc, ["-c", cfile, "-r", req_file], "pip requirements", timeout=3600)
-    _ltx23_pip(pc, ["-c", cfile, "gguf", "soundfile", "einops", "sentencepiece", "accelerate",
+    _ltx23_pip(pc, ["-c", cfile, "gradio>=5.0.0", "gguf", "soundfile", "einops", "sentencepiece", "accelerate",
                     "psutil", "pillow", "numpy"], "pip extras", timeout=1800)
     ok, err = _ltx23_import_check()
     if not ok and ("huggingface_hub" in err.lower() or "is_offline_mode" in err):

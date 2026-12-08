@@ -47,6 +47,7 @@ DIT_FILE = os.environ.get("H3I_DIT_FILE", "MiniMax-H3-Image-pruned_rank8_int8_co
 TEXT_ENCODER = os.environ.get("H3I_TEXT_ENCODER", "fast")  # "fast": distilled Qwen3-VL-4B, "full": Qwen3-VL-32B
 TE_PATHS = {"fast": ("P-H3-Image-Qwen3-VL-4B", "P-H3-Image-Qwen3-VL-4B_int8_convrot.safetensors"),
             "full": ("Qwen3-VL-32B-Instruct", "qwen3vl-32B-MiniMax-H3-Q4_K_M.gguf")}
+SERVER_PORT = 7860
 os.makedirs(OUTPUT_DIR, exist_ok=True)
 if WAN2GP_DIR not in sys.path:
     sys.path.insert(0, WAN2GP_DIR)
@@ -1302,7 +1303,7 @@ def total_seconds(w, h, images, attention, speed=DEFAULT_SPEED):
     return 1 + prompt + 6 * len(images) + steps * step_seconds(rows, attention_speedup(attention)) * (1.05 if lora else 1.0) + decode_and_save
 
 
-# ==== Live progress (plain values, read directly by the notebook UI) ====
+# ==== Live progress ====
 PROGRESS = {"active": False, "fraction": 0.0, "text": "", "started": 0.0, "finished": 0.0, "video": None, "message": "", "final_n": 0}
 
 
@@ -1567,14 +1568,6 @@ def start_generation(*args):
             "Reloading the page or a dropped connection does not stop the job.")
 
 
-def deliver_result():
-    if JOB["running"]:
-        return None, f"⏳ {PROGRESS['text'] or 'Working...'}"
-    if not JOB["done"]:
-        return None, JOB["status"]
-    return JOB["image"], JOB["status"]
-
-
 def stop_generation():
     if not JOB["running"]:
         return "Nothing is running."
@@ -1627,7 +1620,7 @@ def ensure_examples():
 
 
 def official_example_rows():
-    """Example rows: [prompt, size, edit mode, picture 1-4, seed, speed]."""
+    """Rows for examples: [prompt, size, edit mode, picture 1-4, seed, speed]."""
     paths = {f: os.path.join(EXAMPLES_DIR, f) for f in EXAMPLE_FILES}
     if not all(os.path.exists(p) for p in paths.values()):
         return [], []

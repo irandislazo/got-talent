@@ -25,12 +25,11 @@ SETUP = [
     22,  # (sin etiqueta) hf_transfer en venvs
     44,  # (proyecto) reacciones de jueces generadas con LTX (Etapa 3)
     99,  # (proyecto) repara torch/torchvision del venv de Qwen si hace falta
-    23,  # (sin etiqueta) limpiar procesos GPU/worker que hayan quedado colgados
 ]  # luego UI = 27 (CELDA 18 v7). El número = posición real en el notebook.
 
-UI = 27  # UI principal (widget 'demo' con pestañas)
+UI = 27  # UI principal (Blocks 'demo' con pestañas)
 
-# Mini-apps que se montan como pestañas extra dentro de la UI: (celda, variable del widget, título)
+# Mini-apps que se montan como pestañas extra dentro de la UI: (celda, variable Blocks, título)
 EXTRA_TABS = [
     (0,  "demo_visor",      "🎬 Visor de videos"),
     (32, "demo_yt",         "📺 YouTube"),
@@ -49,6 +48,6 @@ TOOLS = {
     "limpiador_qwen": 39, "limpieza": 40,
     "ltx_env_check": 19, "hf_fix_antiguo": 20, "ltx_transformers_pin": 24, "wan2gp_hash_memwatch": 25,
     "selector_proyecto_fijo": 26, "auditoria_timeline": 28, "inspeccion_selector": 29,
-    "listar_proyectos": 30, "borrar_duplicado": 31, "detener_ltx": 36, "probar_upload": 37,
+    "listar_proyectos": 30, "borrar_duplicado": 31, "detener_ltx": 36,
     "diagnostico": 38, "borrar_escobas": 41,
 }

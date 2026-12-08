@@ -45,10 +45,12 @@ def get_current_vp() -> VideoProject:
 # ---------------------------------------------------------------
 def ui_refresh_templates():
     opts = listar_plantillas()
-    return (
-        [(n, slug) for (n, slug) in opts],
-        (CURRENT_TEMPLATE if CURRENT_TEMPLATE
-         else (opts[0][1] if opts else None)),
+    return nui.update(
+        choices=[(n, slug) for (n, slug) in opts],
+        value=(
+            CURRENT_TEMPLATE if CURRENT_TEMPLATE
+            else (opts[0][1] if opts else None)
+        ),
     )
 
 def ui_upload_template_assets(

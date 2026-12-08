@@ -7,14 +7,9 @@
 #   (nunca toca una plantilla existente) y te lista los assets que debes volver a subir.
 # - Opcional: restaura la voz del concursante y deja el video como activo.
 # - No modifica ninguna celda del proyecto. Funciones con prefijo _ip_ / ip_.
-# - UI 100% nativa del notebook (ipywidgets): sin servidores, puertos ni enlaces externos.
 # ═══════════════════════════════════════════════════════════════
 import os, re, json, time, shutil, zipfile
-
-try:
-    from gottalent.ui_kit import *
-except ImportError:
-    from ui_kit import *   # notebook: ui_kit.py en la misma carpeta
+from gottalent import nui
 
 _IP_OUT   = globals().get("OUTPUT_DIR") or "/kaggle/working/VideoAutomationProject"
 _IP_VID   = os.path.realpath(globals().get("VIDEOS_DIR") or f"{_IP_OUT}/videos")
@@ -155,7 +150,7 @@ def _ip_copiar(fsrc, dst):
     with open(dst, "wb") as o:
         shutil.copyfileobj(fsrc, o, 8 * 1024 * 1024)
 
-def ip_importar(upload, sel, manual, reemplazar, restaurar_voz, activar, progress=None):
+def ip_importar(upload, sel, manual, reemplazar, restaurar_voz, activar, progress=nui.Progress()):
     h = None
     stage = None
     try:
@@ -207,7 +202,7 @@ def ip_importar(upload, sel, manual, reemplazar, restaurar_voz, activar, progres
                 with open(src, "rb") as fs:
                     _ip_copiar(fs, dst)
             hecho += size
-            if progress: progress(min(hecho / total, 1.0) * 0.95, desc=f"{_ip_fmt(hecho)} / {_ip_fmt(total)}")
+            progress(min(hecho / total, 1.0) * 0.95, desc=f"{_ip_fmt(hecho)} / {_ip_fmt(total)}")
         for sd in _IP_VIDEO_SUBDIRS:
             os.makedirs(os.path.join(stage_real, sd), exist_ok=True)
         viejo_out = m.get("output_dir", "")
@@ -300,7 +295,7 @@ def ip_importar(upload, sel, manual, reemplazar, restaurar_voz, activar, progres
                 ui["current_video_dir"] = dest
                 if slug: ui["current_template_slug"] = slug
             msg.append("🟢 Marcado como video activo. En la UI principal pulsa «📋 Listar» para verlo.")
-        if progress: progress(1.0, desc="Listo")
+        progress(1.0, desc="Listo")
         try: log("[IMPORT] " + " | ".join(x for x in msg if x))
         except Exception: pass
         return "\n".join(msg)
@@ -314,65 +309,30 @@ def ip_importar(upload, sel, manual, reemplazar, restaurar_voz, activar, progres
         if stage and os.path.isdir(stage):
             shutil.rmtree(stage, ignore_errors=True)
 
-
-# ── UI nativa del notebook (ipywidgets) ────────────────────────
-_IP_LBL2RUTA = {}
-
-def _ip_opciones_dd():
-    """Opciones del desplegable (etiquetas del escaneo) + mapa etiqueta→ruta."""
-    ch = _ip_escanear()
-    _IP_LBL2RUTA.clear()
-    _IP_LBL2RUTA.update(dict(ch))
-    return [lbl for lbl, _ in ch]
-
-def _ip_sel_ruta():
-    """Ruta elegida en el desplegable (o escrita a mano: se pasa tal cual)."""
-    v = (dd_origen.value or "").strip()
-    return _IP_LBL2RUTA.get(v, v)
-
 def ip_refrescar():
-    update_dd(dd_origen, _ip_opciones_dd())
-    set_value(dd_origen, "")
+    return nui.update(choices=_ip_escanear(), value=None)
 
-dd_origen  = combo("Detectado en /kaggle/input y rutas habituales (.zip o carpeta)",
-                   _ip_opciones_dd(), placeholder="elige de la lista o escribe una ruta")
-btn_buscar = btn("🔄 Buscar de nuevo")
-tb_manual  = text("…o escribe la ruta de un .zip o de una carpeta",
-                  placeholder="/kaggle/input/mi-dataset/...")
-f_subida   = upload("…o sube aquí el .zip (para archivos muy grandes es más rápido usar un Dataset)",
-                    accept=".zip")
-chk_reemp = chk("Reemplazar si ya existe un video con ese nombre (borra el existente)")
-chk_voz   = chk("Restaurar voz del concursante (sobrescribe la actual)", value=True)
-chk_act   = chk("Dejarlo como video activo", value=True)
-btn_ver = btn("🔍 Ver qué contiene")
-btn_imp = btn("📥 Importar", primary=True)
-salida  = out("Resultado", lines=14)
+with nui.Blocks(title="📥 Importar video") as demo_importar:
+    nui.Markdown("## 📥 Importar un video exportado desde otra cuenta\n"
+                "Elige **una** de las tres formas de indicar el origen (si hay varias, manda: subida → ruta escrita → lista).")
+    with nui.Row():
+        dd_origen = nui.Dropdown(choices=_ip_escanear(), value=None, allow_custom_value=True, scale=4,
+                                label="Detectado en /kaggle/input y rutas habituales (.zip o carpeta)")
+        btn_buscar = nui.Button("🔄 Buscar de nuevo", scale=1)
+    tb_manual = nui.Textbox(label="…o escribe la ruta de un .zip o de una carpeta", placeholder="/kaggle/input/mi-dataset/...")
+    f_subida = nui.File(label="…o sube aquí el .zip (para archivos muy grandes es más rápido usar un Dataset)",
+                       file_types=[".zip"], type="filepath")
+    with nui.Row():
+        chk_reemp = nui.Checkbox(value=False, label="Reemplazar si ya existe un video con ese nombre (borra el existente)")
+        chk_voz = nui.Checkbox(value=True, label="Restaurar voz del concursante (sobrescribe la actual)")
+        chk_act = nui.Checkbox(value=True, label="Dejarlo como video activo")
+    with nui.Row():
+        btn_ver = nui.Button("🔍 Ver qué contiene", variant="secondary")
+        btn_imp = nui.Button("📥 Importar", variant="primary")
+    salida = nui.Textbox(label="Resultado", interactive=False, lines=14)
 
-def _ip_prog(pct, desc=""):
-    """Progreso de la copia: se muestra en la caja de resultado."""
-    set_value(salida, f"⏳ {desc}" if desc else f"⏳ {int((pct or 0) * 100)} %")
+    btn_buscar.click(ip_refrescar, [], [dd_origen])
+    btn_ver.click(ip_inspeccionar, [f_subida, dd_origen, tb_manual], [salida])
+    btn_imp.click(ip_importar, [f_subida, dd_origen, tb_manual, chk_reemp, chk_voz, chk_act], [salida])
 
-bind(btn_buscar, ip_refrescar)
-bind(btn_ver, lambda: ip_inspeccionar(upload_first(f_subida), _ip_sel_ruta(), tb_manual.value),
-     outputs=[salida])
-bind(btn_imp, lambda: ip_importar(upload_first(f_subida), _ip_sel_ruta(), tb_manual.value,
-                                  chk_reemp.value, chk_voz.value, chk_act.value,
-                                  progress=_ip_prog),
-     outputs=[salida])
-
-demo_importar = col(
-    inject_css(),
-    L("📥 Importar un video exportado desde otra cuenta",
-      "Elige **una** de las tres formas de indicar el origen (si hay varias, manda: subida → ruta escrita → lista).",
-      kind="gt-title"),
-    row(dd_origen, btn_buscar),
-    tb_manual,
-    f_subida,
-    row(chk_reemp, chk_voz, chk_act),
-    row(btn_ver, btn_imp),
-    salida,
-)
-
-# Si la UI principal ya está abierta, esta app entra como pestaña extra;
-# si no, se muestra inline bajo la celda.
-montar_extra("📥 Importar video", demo_importar)
+demo_importar.launch()

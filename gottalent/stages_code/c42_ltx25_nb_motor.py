@@ -64,7 +64,7 @@ _BIG = [("ltx-2.5-22b-distilled_diffusion_model_int8_convrot.safetensors", 19.48
         ("ltx-2.5-22b_audio_vae_bf16.safetensors", 0.11)]
 _SMALL = [f"{_GEMMA}/{n}" for n in ("config.json", "tokenizer.json", "tokenizer_config.json", "chat_template.jinja")]
 _PIP = ["comfy-kitchen==0.2.35", "optimum-quanto==0.2.7", "transformers==4.54.0", "diffusers==0.36.0",
-        "accelerate>=1.1.1", "einops", "soundfile", "scipy",
+        "accelerate>=1.1.1", "gradio==5.29.0", "einops", "soundfile", "scipy",
         "huggingface_hub[hf_xet]<1.0", "hf_xet>=1.5.2"]          # = Paso 1 de los notebooks
 
 # ── Resoluciones: se añaden 768p y 1080p a los selectores (las demás opciones y su lógica quedan igual) ──
@@ -121,49 +121,6 @@ def _l25_setup_repo():
     else:
         g("reset", "-q", "--hard")      # deshace parches viejos; el motor los reaplica al arrancar
 
-    # Patch 0: la interfaz web de Wan2GP (alias 'gr') no se usa aquí (pipeline
-    # headless): se sustituye por un stub vacío en TODO el repo y se quita de
-    # requirements.txt, para que el venv ni siquiera la instale.
-    import re as _re0
-    _stub0 = (
-        "class _GrStubMeta(type):  # AIQ webui stub\n"
-        "    def __getattr__(cls, _n):\n"
-        "        return lambda *a, **k: None\n"
-        "class gr(metaclass=_GrStubMeta):  # interfaz web de Wan2GP: no se usa en el pipeline\n"
-        "    pass\n"
-    )
-    _web0 = set()
-    for _root0, _dirs0, _files0 in os.walk(LTX25NB_REPO):
-        if os.sep + ".git" in _root0:
-            continue
-        for _fn0 in _files0:
-            if not _fn0.endswith(".py"):
-                continue
-            _p0 = os.path.join(_root0, _fn0)
-            try:
-                _s0 = open(_p0, encoding="utf-8").read()
-            except Exception:
-                continue
-            def _grab0(m):
-                _web0.add(m.group(1).lower())
-                return _stub0
-            _t0 = _re0.sub(r"(?m)^import (\w+) as gr[ \t]*$", _grab0, _s0)
-            if _t0 != _s0:
-                open(_p0, "w", encoding="utf-8").write(_t0)
-    _rq0 = os.path.join(LTX25NB_REPO, "requirements.txt")
-    if _web0 and os.path.exists(_rq0):
-        _lines0 = []
-        with open(_rq0, encoding="utf-8") as f:
-            for _l0 in f:
-                _tok0 = _re0.split(r"[\s<>=!~\[;#]", _l0.strip().split("#")[0].split(";")[0].strip(), 1)[0].lower()
-                if _tok0 and any(_tok0 == _p0 or _tok0.startswith(_p0 + "-") or _tok0.startswith(_p0 + "_")
-                                 for _p0 in _web0):
-                    continue
-                _lines0.append(_l0)
-        with open(_rq0, "w", encoding="utf-8") as f:
-            f.writelines(_lines0)
-        print(f"  ✓ Interfaz web de Wan2GP sustituida por stub ({len(_web0)} paquete(s) fuera del venv)")
-
 def _l25_pip(pc, args, timeout=3600):
     p = subprocess.Popen(pc + ["install", "--timeout", "120", "--retries", "5", "--no-warn-conflicts"] + args,
                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1, env=_pip_env(LTX25NB_BASE))
@@ -181,7 +138,7 @@ def _l25_pip(pc, args, timeout=3600):
 _L25_TORCH = ["torch==2.11.0+cu128", "torchvision==0.26.0+cu128", "torchaudio==2.11.0+cu128"]   # stack propio y coherente (el del sistema trae torchvision descuadrado)
 _L25_BASE = ["numpy", "pillow", "psutil", "safetensors", "tqdm", "pyyaml", "requests", "sentencepiece", "gguf==0.17.1",
              "ffmpeg-python", "imageio", "imageio-ffmpeg", "opencv-python-headless"]
-_L25_SKIP = ("torch", "torchvision", "torchaudio", "transformers", "diffusers", "huggingface", "optimum", "gguf", "accelerate", "comfy", "kernels")
+_L25_SKIP = ("torch", "torchvision", "torchaudio", "transformers", "diffusers", "gradio", "huggingface", "optimum", "gguf", "accelerate", "comfy", "kernels")
 _L25_PIPNAME = {"cv2": "opencv-python-headless", "PIL": "pillow", "yaml": "pyyaml", "skimage": "scikit-image", "sklearn": "scikit-learn",
                 "dateutil": "python-dateutil", "attr": "attrs", "google": "protobuf"}
 _L25_CHECK = ("import sys, importlib.metadata as m, torch, torchvision, transformers, diffusers, accelerate, einops, soundfile;"

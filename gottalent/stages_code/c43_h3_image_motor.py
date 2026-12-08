@@ -41,9 +41,9 @@ _H3_SMALL = [f"{_H3_TE}/{n}" for n in (("config.json", "tokenizer.json", "tokeni
              else ("config.json", "tokenizer.json", "tokenizer_config.json", "vocab.json", "preprocessor_config.json", "chat_template.json"))]
 _H3_TORCH = ["torch==2.11.0+cu128", "torchvision==0.26.0+cu128", "torchaudio==2.11.0+cu128"]   # el mismo stack aislado que LTX-2.3
 _H3_PINS = ["comfy-kitchen==0.2.35", "transformers==4.54.0", "diffusers==0.36.0", "gguf==0.17.1", "optimum-quanto==0.2.7",
-            "accelerate>=1.1.1", "huggingface_hub[hf_xet]<1.0", "hf_xet>=1.5.2", "sentencepiece", "soundfile",
+            "accelerate>=1.1.1", "gradio==5.29.0", "huggingface_hub[hf_xet]<1.0", "hf_xet>=1.5.2", "sentencepiece", "soundfile",
             "ffmpeg-python", "imageio", "imageio-ffmpeg", "einops", "scipy", "numpy", "pillow", "psutil", "safetensors", "tqdm", "pyyaml", "requests"]   # = Paso 2 del notebook (+ base)
-_H3_SKIP = ("torch", "torchvision", "torchaudio", "transformers", "diffusers", "huggingface", "optimum", "gguf", "accelerate", "comfy", "kernels")   # kernels (>=hub 1.x) rompe transformers 4.54; el notebook no lo instala
+_H3_SKIP = ("torch", "torchvision", "torchaudio", "transformers", "diffusers", "gradio", "huggingface", "optimum", "gguf", "accelerate", "comfy", "kernels")   # kernels (>=hub 1.x) rompe transformers 4.54; el notebook no lo instala
 _H3_CHECK = ("import sys, torch, torchvision, transformers, diffusers, importlib.metadata as m;"
              "sys.path.insert(0, %r);"
              "from transformers import PreTrainedModel, AutoModelForCausalLM; import optimum.quanto, gguf, sentencepiece, accelerate;"
@@ -96,49 +96,6 @@ def _h3_setup_repo():
         g("reset", "-q", "--hard", "FETCH_HEAD")
     else:
         g("reset", "-q", "--hard")
-
-    # Patch 0: la interfaz web de Wan2GP (alias 'gr') no se usa aquí (pipeline
-    # headless): se sustituye por un stub vacío en TODO el repo y se quita de
-    # requirements.txt, para que el venv ni siquiera la instale.
-    import re as _re0
-    _stub0 = (
-        "class _GrStubMeta(type):  # AIQ webui stub\n"
-        "    def __getattr__(cls, _n):\n"
-        "        return lambda *a, **k: None\n"
-        "class gr(metaclass=_GrStubMeta):  # interfaz web de Wan2GP: no se usa en el pipeline\n"
-        "    pass\n"
-    )
-    _web0 = set()
-    for _root0, _dirs0, _files0 in os.walk(H3I_REPO):
-        if os.sep + ".git" in _root0:
-            continue
-        for _fn0 in _files0:
-            if not _fn0.endswith(".py"):
-                continue
-            _p0 = os.path.join(_root0, _fn0)
-            try:
-                _s0 = open(_p0, encoding="utf-8").read()
-            except Exception:
-                continue
-            def _grab0(m):
-                _web0.add(m.group(1).lower())
-                return _stub0
-            _t0 = _re0.sub(r"(?m)^import (\w+) as gr[ \t]*$", _grab0, _s0)
-            if _t0 != _s0:
-                open(_p0, "w", encoding="utf-8").write(_t0)
-    _rq0 = os.path.join(H3I_REPO, "requirements.txt")
-    if _web0 and os.path.exists(_rq0):
-        _lines0 = []
-        with open(_rq0, encoding="utf-8") as f:
-            for _l0 in f:
-                _tok0 = _re0.split(r"[\s<>=!~\[;#]", _l0.strip().split("#")[0].split(";")[0].strip(), 1)[0].lower()
-                if _tok0 and any(_tok0 == _p0 or _tok0.startswith(_p0 + "-") or _tok0.startswith(_p0 + "_")
-                                 for _p0 in _web0):
-                    continue
-                _lines0.append(_l0)
-        with open(_rq0, "w", encoding="utf-8") as f:
-            f.writelines(_lines0)
-        print(f"  ✓ Interfaz web de Wan2GP sustituida por stub ({len(_web0)} paquete(s) fuera del venv)")
 
 _H3_PIPNAME = {"cv2": "opencv-python-headless", "PIL": "pillow", "yaml": "pyyaml", "skimage": "scikit-image", "sklearn": "scikit-learn",
                "dateutil": "python-dateutil", "attr": "attrs", "google": "protobuf"}
@@ -338,7 +295,7 @@ class _H3ImageBackend:
                    H3I_EXAMPLES_DIR=os.path.join(H3I_MODELS, "examples"), H3I_TEXT_ENCODER=H3I_TEXT_ENCODER,
                    PYTHONUNBUFFERED="1", PYTHONWARNINGS="ignore", TQDM_DISABLE="1", HF_HUB_ENABLE_HF_TRANSFER="0",
                    PYTORCH_CUDA_ALLOC_CONF="expandable_segments:True", TOKENIZERS_PARALLELISM="false",
-                   PYTHONNOUSERSITE="1")
+                   )
         os.makedirs(H3I_OUT, exist_ok=True)
         self._ready.clear()
         while not self._done.empty(): self._done.get_nowait()

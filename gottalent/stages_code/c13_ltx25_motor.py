@@ -24,7 +24,7 @@ def _write_progress(data: dict):
     except: pass
 
 def get_ltx_progress() -> dict:
-    """Llamada por el refresco periódico de la UI para actualizar el estado."""
+    """Llamada por el timer de la UI para actualizar la UI."""
     try:
         import json as _j
         if os.path.exists(LTX_PROGRESS_FILE):
