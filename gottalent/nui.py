@@ -49,6 +49,11 @@ class Progress:
             self(i / n if n else None, desc); yield x
 
 # ─────────────────────────────── contexto de construcción ───────────────────────────────
+_PACE = float(os.environ.get("NUI_PACE", "0.03"))
+def _pace():
+    """Evita saturar el canal de salida del notebook (límite de mensajes/seg) al crear muchos widgets."""
+    if _PACE > 0: time.sleep(_PACE)
+
 def _lay(**kw):
     try: return W.Layout(**kw)
     except Exception:
@@ -80,7 +85,7 @@ def _flex(scale, min_width, default_min=160):
 class _Layout:
     """Base de contenedores. .outer = widget que se añade al padre; .inner = donde van los hijos."""
     def __init__(self):
-        self._blocks = _cur_blocks(); self._kids = []; self._tabs = []
+        _pace(); self._blocks = _cur_blocks(); self._kids = []; self._tabs = []
         if self._blocks is not None: self._blocks._layouts.append(self)
     def _flush(self):
         try:
@@ -369,7 +374,7 @@ class Component:
 
     def __init__(self, label=None, value=None, visible=True, interactive=None, scale=None, min_width=None,
                  info=None, show_label=True, container=True, **_):
-        self._blocks = _cur_blocks()
+        _pace(); self._blocks = _cur_blocks()
         self.label, self.scale, self.min_width, self.info = label, scale, min_width, info
         self._show_label = show_label
         self.interactive = interactive
@@ -977,7 +982,7 @@ class Gallery(Component):
         cells = []
         h = _px(max(60, (self.height or 200) - 40))
         for i, (it, cap) in enumerate(self.items):
-            tb = self._thumb(it)
+            tb = self._thumb(it); _pace()
             img = W.Image(value=tb or b"", format="jpeg", layout=_lay(max_height=h, width="auto", object_fit="contain"))
             nm = cap if cap else (os.path.basename(it) if isinstance(it, str) else f"#{i + 1}")
             b = W.Button(description=str(nm)[:40], tooltip="Seleccionar / ampliar", layout=_lay(width="100%"))
