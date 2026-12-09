@@ -1,4 +1,4 @@
-import sys, time, traceback, __main__
+import sys, time, traceback, threading, __main__
 from pathlib import Path
 from . import stages as S
 
@@ -40,6 +40,13 @@ def launch_ui(extras=True):
     print(f"▶ Construyendo UI (ipywidgets {ipywidgets.__version__})…", flush=True)
     NS["nui"] = nui
     nui._SUPPRESS[0] = True                      # construir sin mostrar todavía
+    _done = threading.Event(); _t0 = time.time(); _mt = threading.main_thread().ident
+    def _wd():
+        while not _done.wait(30):
+            fr = sys._current_frames().get(_mt)
+            print(f"⏳ Construyendo UI desde hace {time.time()-_t0:.0f}s; ahora en:\n" +
+                  "".join(traceback.format_stack(fr)[-6:]) if fr else "", flush=True)
+    threading.Thread(target=_wd, daemon=True).start()
     try:
         try: _exec(S.UI)
         except BaseException:
@@ -61,6 +68,8 @@ def launch_ui(extras=True):
                             print(f"⚠ No se pudo montar «{title}»:\n{traceback.format_exc()}")
     finally:
         nui._SUPPRESS[0] = False
+        _done.set()
+    print(f"✓ UI construida en {time.time()-_t0:.1f}s", flush=True)
     try:
         demo.launch()
         demo.start_all()

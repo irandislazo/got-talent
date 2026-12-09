@@ -80,7 +80,15 @@ def _flex(scale, min_width, default_min=160):
 class _Layout:
     """Base de contenedores. .outer = widget que se añade al padre; .inner = donde van los hijos."""
     def __init__(self):
-        self._blocks = _cur_blocks()
+        self._blocks = _cur_blocks(); self._kids = []; self._tabs = []
+        if self._blocks is not None: self._blocks._layouts.append(self)
+    def _flush(self):
+        try:
+            if self._tabs:
+                self.outer.children = tuple(b for _, b in self._tabs)
+                for i, (l, _) in enumerate(self._tabs): self.outer.set_title(i, l)
+            elif self._kids: self.inner.children = tuple(self._kids)
+        except Exception: traceback.print_exc()
     def _attach(self):
         p = _parent()
         if p is not None: p._add(self.outer, self)
@@ -89,7 +97,7 @@ class _Layout:
             sc, mw = getattr(owner, "scale", None), getattr(owner, "min_width", None)
             try: w.layout.flex = _flex(sc, mw, getattr(owner, "_default_min", 160))
             except Exception: pass
-        self.inner.children = tuple(self.inner.children) + (w,)
+        self._kids.append(w)
     def __enter__(self):
         _stack().append(self); return self
     def __exit__(self, *a):
@@ -97,6 +105,7 @@ class _Layout:
         if self in s:
             while s and s[-1] is not self: s.pop()
             if s: s.pop()
+        self._flush()
         return False
     @property
     def visible(self): return self.outer.layout.display != "none"
@@ -143,9 +152,7 @@ class Tabs(_Layout):
         self.outer = self.inner = W.Tab(layout=_lay(width="100%"))
         self._attach()
     def _add_tab(self, label, box):
-        i = len(self.outer.children)
-        self.outer.children = tuple(self.outer.children) + (box,)
-        self.outer.set_title(i, label)
+        self._tabs.append((label, box))
     def _add(self, w, owner=None):            # hijo directo que no es Tab: se envuelve
         self._add_tab(" ", w)
 
@@ -161,6 +168,7 @@ class Tab(_Layout):
 class _RenderCtx(_Layout):
     def __init__(self, blocks):
         self._blocks = blocks; self.blocks = blocks; self.scale = self.min_width = None
+        self._kids = []; self._tabs = []
         self.inner = self.outer = W.VBox(layout=_lay(width="100%", gap="6px"))
 
 # ─────────────────────────────── Markdown ───────────────────────────────
@@ -1050,7 +1058,7 @@ class _Renderable:
             finally:
                 if ctx in s: s.remove(ctx)
             if self.blocks: self.blocks._finalize()
-            self.container.children = tuple(ctx.inner.children)
+            self.container.children = tuple(ctx._kids)
 
 def render(inputs=None, triggers=None, **_):
     def deco(fn):
@@ -1067,6 +1075,7 @@ class Blocks(_Layout):
         self.scale = self.min_width = None
         self.title, self.css = title, css
         self._pending, self._renders, self._timers, self._loads = [], [], [], []
+        self._layouts, self._kids, self._tabs = [self], [], []
         self._parent_blocks, self._launched, self._rendered_into = None, False, False
         self._toasts = []
         self._style = W.HTML(f"<style>{_CSS_BASE}\n{css or ''}</style>")
@@ -1100,6 +1109,7 @@ class Blocks(_Layout):
         ev = Event(fn, inputs, outputs, self, **kw); self._loads.append(ev); return ev
     def queue(self, *a, **k): return self
     def _finalize(self):
+        for l in list(self._layouts): l._flush()
         pend, self._pending = self._pending, []
         for c in pend:
             try: c._finalize()
