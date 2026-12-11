@@ -201,19 +201,19 @@ def etapa1_generar_imagenes(
         "G": os.path.join(img_dir, "concursante_plano_lejano_3.png"),
     }
 
-    ref_id = paths["A"] if _h3 else paths["B"]   # imagen de identidad para C/E/F/G
-    if _h3:
-        paths.pop("B")
+    ref_id = paths["A"] if _h3 else paths["B"]   # imagen de identidad para C (y D)
+    if _h3 and int(planos_lejanos_a_usar) <= 0:
+        paths.pop("B")   # H3 sin planos lejanos: B no hace falta (E/F/G usan B como referencia)
 
     # [PASO 1] A (text2img)
     log("[ETAPA 1] PASO 1/7: Generando A (text2img)...")
     sd.generate_text2img(p1, paths["A"], W_9_16, H_9_16, steps_A, cfg, seed=seed)
 
     # [PASO 2] B (edit desde A)
-    if _h3:
-        log("[ETAPA 1] PASO 2/7: B omitida (H3: A es la imagen maestra).")
+    if "B" not in paths:
+        log("[ETAPA 1] PASO 2/7: B omitida (H3 sin planos lejanos: A es la imagen maestra).")
     else:
-        log("[ETAPA 1] PASO 2/7: Generando B (edit desde A)...")
+        log("[ETAPA 1] PASO 2/7: Generando B (edit desde A)" + (" — referencia de E/F/G" if _h3 else "") + "...")
         sd.edit_with_refs(p2, refs=[paths["A"]], out_png=paths["B"], w=W_9_16, h=H_9_16, steps=steps_edit, cfg=cfg, seed=seed)
 
     # Plantilla plano cercano
@@ -242,7 +242,7 @@ def etapa1_generar_imagenes(
         if not os.path.exists(tpl_far):
             raise RuntimeError(f"Falta {os.path.basename(tpl_far)} en {tpl_far}")
         log(f"[ETAPA 1] PASO {4+i}/7: Generando {key} (edit plantilla plano lejano #{i})...")
-        sd.edit_with_refs(p3, refs=[ref_id, tpl_far], out_png=paths[key], w=W_16_9, h=H_16_9, steps=steps_edit, cfg=cfg, seed=seed)
+        sd.edit_with_refs(p3, refs=[paths["B"], tpl_far], out_png=paths[key], w=W_16_9, h=H_16_9, steps=steps_edit, cfg=cfg, seed=seed)
 
     # Estado + persistencia
     for k,v in paths.items():

@@ -73,30 +73,67 @@ def _rg_gen_one(img, prompt, out_mp4):
         LTX_UI_CFG.update(old)
         shutil.rmtree(tmpd, ignore_errors=True)
 
-def _rg_run(base, jobs):
-    """jobs: lista de (tipo, juez, n, img, prompt). Reemplaza los gen_ anteriores de ese tipo/juez."""
+_RG_ADD = "➕ Añadir (conservar las existentes)"
+_RG_REP = "♻️ Reemplazar tanda"
+_RG_SEL = set()   # rutas marcadas en la lista de clips generados (se lee al pintar el panel)
+
+def _rg_next_idx(od, j, tipo, man):
+    """Siguiente número libre gen_j{j}_{tipo}_NN.mp4 (para AÑADIR sin pisar ninguno)."""
+    pat = re.compile(rf"^gen_j{j}_{tipo}_(\d+)\.mp4$")
+    mx = 0
+    names = list(os.listdir(od)) if os.path.isdir(od) else []
+    names += [os.path.basename(c["path"]) for c in man["clips"]]
+    for f in names:
+        m = pat.match(f)
+        if m: mx = max(mx, int(m.group(1)))
+    return mx + 1
+
+def _rg_rm_clip(base, man, c):
+    """Borra un clip generado (mp4 + copia de su imagen origen + entrada del manifest). Solo toca archivos gen_."""
+    try: os.remove(c["path"])
+    except Exception: pass
+    try:
+        sdir = os.path.join(_rg_dir(base), "src")
+        stem = os.path.splitext(os.path.basename(c["path"]))[0]
+        s0 = c.get("src") or ""
+        if os.path.dirname(s0) == sdir and os.path.splitext(os.path.basename(s0))[0] == stem:
+            os.remove(s0)
+    except Exception: pass
+    if c in man["clips"]: man["clips"].remove(c)
+
+def _rg_run(base, jobs, add=False):
+    """jobs: lista de (tipo, juez, n, img, prompt).
+    add=False → reemplaza los gen_ anteriores de ese tipo/juez (comportamiento original).
+    add=True  → AÑADE clips nuevos con número libre, sin tocar los existentes.
+    lv_girando (1 por juez) siempre se reemplaza: solo se regenera o se elimina."""
     man = _rg_man_load(base); ok = fail = 0; errs = []
     for tipo, j, n, img, prompt in jobs:
+        n = 1 if tipo == "lv_girando" else int(n)
+        if n <= 0: continue
         if not img: errs.append(f"J{j} {tipo}: falta imagen"); continue
         if not (prompt or "").strip(): errs.append(f"J{j} {tipo}: prompt vacío"); continue
         od = _rg_out_dir(base, tipo, j)
+        replace = (not add) or tipo == "lv_girando"
+        start = 1 if replace else _rg_next_idx(od, j, tipo, man)
         keep = []; bad = 0
-        for k in range(1, int(n) + 1):
+        for k in range(start, start + n):
             out = os.path.join(od, f"gen_j{j}_{tipo}_{k:02d}.mp4")
             try:
                 _rg_gen_one(img, prompt, out); ok += 1; keep.append(out)
+                # copia propia de la imagen origen: regenerar este clip más tarde usa SU imagen aunque cambies la del juez
+                snap = os.path.join(_rg_dir(base), "src", os.path.splitext(os.path.basename(out))[0] + (os.path.splitext(img)[1] or ".png"))
+                try: shutil.copyfile(img, snap)
+                except Exception: snap = img
                 man["clips"] = [c for c in man["clips"] if c["path"] != out] + [
-                    {"path": out, "juez": j, "tipo": tipo, "src": img, "prompt": prompt}]
+                    {"path": out, "juez": j, "tipo": tipo, "src": snap, "prompt": prompt}]
                 _rg_man_save(base, man)
                 log(f"[REAC GEN] ✅ {os.path.basename(out)}")
             except Exception as e:
                 fail += 1; bad += 1; errs.append(f"J{j} {tipo} #{k}: {e}"); log(f"[REAC GEN] ❌ {out}: {e}")
-        if not bad:   # limpia sobrantes de una tanda anterior más larga
+        if replace and not bad:   # limpia sobrantes de una tanda anterior más larga
             for c in list(man["clips"]):
                 if c["juez"] == j and c["tipo"] == tipo and c["path"] not in keep:
-                    try: os.remove(c["path"])
-                    except Exception: pass
-                    man["clips"].remove(c)
+                    _rg_rm_clip(base, man, c)
     _rg_man_save(base, man)
     return f"{'✅' if not errs else '⚠️'} {ok} clips generados, {len(errs)} problema(s)." + \
            ("\n" + "\n".join(errs[:6]) if errs else "")
@@ -106,11 +143,14 @@ def _rg_prep(tpl):
     if not _LTX_PATHS: raise RuntimeError("Descarga/inicializa LTX primero (pestaña Modelos LTX).")
     return _rg_base(tpl)
 
-def _rg_gt_jobs(base, imgs, prompts, n, juezes):
+def _rg_gt_jobs(base, imgs, prompts, n, juezes, half="Repartir en ambas"):
     jobs = []
+    n = int(n)
+    if str(half).startswith("Solo 1"): n1, n2 = n, 0
+    elif str(half).startswith("Solo 2"): n1, n2 = 0, n
+    else: n1 = (n + 1) // 2; n2 = n - n1
     for j in juezes:
         src = _rg_src(base, f"gt_juez_{j}", imgs[j - 1], os.path.join(base, PLANTILLA_SUBDIRS["jueces_imagenes"], f"juez_{j}.png"))
-        n1 = (int(n) + 1) // 2; n2 = int(n) - n1
         jobs += [("gt_m1", j, n1, src, prompts[j - 1]), ("gt_m2", j, n2, src, prompts[j - 1])]
     return jobs
 
@@ -140,6 +180,22 @@ def _rg_regen(tpl, paths):
         return f"{'✅' if not errs else '⚠️'} {n_ok} regenerado(s)." + ("\n" + "\n".join(errs[:6]) if errs else "")
     return _rg_exec(_f)
 
+def _rg_delete(tpl, paths):
+    """Elimina clips GENERADOS (los subidos a mano no aparecen en la lista y no se tocan)."""
+    def _f():
+        base = _rg_base(tpl); man = _rg_man_load(base); by = {c["path"]: c for c in man["clips"]}
+        n_ok = 0; errs = []
+        for p in paths:
+            c = by.get(p)
+            if not c: errs.append(f"{os.path.basename(p)}: no es un clip generado"); continue
+            _rg_rm_clip(base, man, c); _RG_SEL.discard(p); n_ok += 1
+        _rg_man_save(base, man)
+        return f"{'🗑️' if not errs else '⚠️'} {n_ok} eliminado(s)." + ("\n" + "\n".join(errs[:6]) if errs else "")
+    return _rg_exec(_f)
+
+def _rg_num(path):
+    m = re.search(r"_(\d+)\.mp4$", os.path.basename(path)); return m.group(1) if m else "?"
+
 def _rg_list(tpl):
     try: base = _rg_base(tpl)
     except Exception: return []
@@ -158,8 +214,10 @@ def _rg_estilo(tpl):
 def build_reacciones_gen_ui(tpl_dd, tick_e3=None):
     """Se llama dentro del gr.Blocks (pestaña Etapa 3). Crea componentes pequeños y cablea sus eventos."""
     with gr.Accordion("😮 Reacciones de jueces — generar con LTX (alternativa a subirlas)", open=False):
-        gr.Markdown("Genera clips 5 s por juez; se guardan en la plantilla igual que los subidos y el timeline los usa sin cambios. "
-                    "Cada tanda **reemplaza** los clips «gen_» anteriores de ese juez/tipo (los que subiste no se tocan).")
+        gr.Markdown("Genera clips por juez; se guardan en la plantilla igual que los subidos y el timeline los usa sin cambios. "
+                    "En modo **➕ Añadir** cada tanda suma clips nuevos sin tocar los existentes (puedes cambiar el prompt entre tandas); "
+                    "en **♻️ Reemplazar** sustituye los «gen_» anteriores de ese juez/tipo. Los que subiste a mano no se tocan. "
+                    "«Girándose» (La Voz) es 1 por juez: solo se regenera o se elimina.")
         with gr.Row():
             d_res = gr.Dropdown(label="📐 Resolución reacciones", choices=list(LTX_RES_CHOICES) + [r for r in ("768p", "1080p") if r not in LTX_RES_CHOICES], value=LTX_UI_CFG["far_res"])
             d_asp = gr.Dropdown(label="📏 Aspect ratio (reacciones)", choices=LTX_ASPECT_CHOICES, value=LTX_UI_CFG["far_aspect"],
@@ -170,10 +228,13 @@ def build_reacciones_gen_ui(tpl_dd, tick_e3=None):
         d_asp.change(lambda v: _RG_CFG.update(aspect=v), [d_asp], [])
         d_dur.change(lambda v: _RG_CFG.update(dur=v), [d_dur], [])
         modo = gr.Radio(["Got Talent", "La Voz"], value="Got Talent", label="Tipo de plantilla (se ajusta solo al elegirla)")
+        add_mode = gr.Radio([_RG_ADD, _RG_REP], value=_RG_ADD, label="Al generar")
         tick = gr.State(0)
         # ── Got Talent ──
         with gr.Group(visible=True) as g_gt:
-            n_gt = gr.Slider(2, 12, value=6, step=2, label="Reacciones por juez (mitad en 1ª mitad, mitad en 2ª)")
+            with gr.Row():
+                n_gt = gr.Slider(1, 12, value=6, step=1, label="Reacciones por juez")
+                gt_half = gr.Radio(["Repartir en ambas", "Solo 1ª mitad", "Solo 2ª mitad"], value="Repartir en ambas", label="Dónde van")
             gt_img, gt_pr = [], []
             with gr.Row():
                 for j in range(1, 5):
@@ -186,9 +247,9 @@ def build_reacciones_gen_ui(tpl_dd, tick_e3=None):
         # ── La Voz ──
         with gr.Group(visible=False) as g_lv:
             with gr.Row():
-                n_a = gr.Slider(1, 8, value=3, step=1, label="Antes de girarse / juez")
-                n_g = gr.Slider(1, 8, value=4, step=1, label="Girándose / juez")
-                n_d = gr.Slider(1, 8, value=3, step=1, label="Ya girado / juez")
+                n_a = gr.Slider(0, 8, value=3, step=1, label="Antes de girarse / juez")
+                n_g = gr.State(1)   # Girándose: siempre 1 por juez (solo regenerar / eliminar)
+                n_d = gr.Slider(0, 8, value=3, step=1, label="Ya girado / juez")
             lv_ia, lv_id, lv_pa, lv_pg, lv_pd = [], [], [], [], []
             with gr.Row():
                 for j in range(1, 5):
@@ -198,20 +259,23 @@ def build_reacciones_gen_ui(tpl_dd, tick_e3=None):
                             lv_ia.append(gr.Image(label="Antes", type="filepath", height=90, sources=["upload"]))
                             lv_id.append(gr.Image(label="Girado", type="filepath", height=90, sources=["upload"]))
                         lv_pa.append(gr.Textbox(value=RG_PROMPT_LV_ANTES, lines=2, max_lines=2, label="Prompt antes", container=True))
-                        lv_pg.append(gr.Textbox(value=RG_PROMPT_LV_GIRANDO, lines=2, max_lines=2, label="Prompt girando"))
+                        lv_pg.append(gr.Textbox(value=RG_PROMPT_LV_GIRANDO, lines=2, max_lines=2, label="Prompt girando (1 por juez)"))
                         lv_pd.append(gr.Textbox(value=RG_PROMPT_LV_GIRADO, lines=2, max_lines=2, label="Prompt girado"))
             with gr.Row():
                 lv_b = [gr.Button(f"▶️ J{j}", size="sm") for j in range(1, 5)]
                 lv_all = gr.Button("🚀 Generar todos (La Voz)", variant="primary", size="sm")
         status = gr.Textbox(label="Estado reacciones generadas", interactive=False, lines=2)
 
-        # ── Lista: ver / regenerar uno o varios ──
-        gr.Markdown("**Clips generados** — marca varios y regenera, o usa 🔄 en cada uno.")
-        btn_ref = gr.Button("🔄 Actualizar lista", size="sm")
-        sel = gr.CheckboxGroup(label="Seleccionados", choices=[], value=[])
+        # ── Lista: marcar / regenerar / eliminar ──
+        gr.Markdown("**Clips generados** — marca la casilla sobre cada clip para acciones en lote, o usa 🔄 / 🗑️ en cada uno.")
         with gr.Row():
-            b_sel = gr.Button("🔁 Regenerar seleccionados", size="sm", variant="secondary")
+            btn_ref = gr.Button("🔄 Actualizar lista", size="sm")
             b_selall = gr.Button("☑️ Marcar todos", size="sm")
+            b_selnone = gr.Button("☐ Desmarcar", size="sm")
+            b_sel = gr.Button("🔁 Regenerar marcados", size="sm", variant="secondary")
+            b_del = gr.Button("🗑️ Eliminar marcados", size="sm", variant="stop")
+
+        def _bump_(n): return (n or 0) + 1
 
         @gr.render(inputs=[tick, tpl_dd])
         def _panel(_t, tpl):
@@ -221,40 +285,55 @@ def build_reacciones_gen_ui(tpl_dd, tick_e3=None):
                 with gr.Row():
                     for c in rows[k:k + 4]:
                         with gr.Column(min_width=150):
+                            cb = gr.Checkbox(label=f"J{c['juez']} · {_RG_LBL.get(c['tipo'], c['tipo'])} · {_rg_num(c['path'])}",
+                                             value=c["path"] in _RG_SEL, container=False)
+                            cb.input(lambda v, _p=c["path"]: (_RG_SEL.add(_p) if v else _RG_SEL.discard(_p)), [cb], [])
                             gr.Video(value=c["path"], height=100, interactive=False, show_label=False)
-                            gr.Markdown(f"J{c['juez']} · {_RG_LBL.get(c['tipo'], c['tipo'])} · {os.path.basename(c['path'])[-9:-4]}")
-                            b = gr.Button("🔄", size="sm")
-                            b.click(lambda t, _p=c["path"]: _rg_regen(t, [_p]), [tpl_dd], [status])
-
-        def _choices(tpl):
-            ch = [(f"J{c['juez']} {_RG_LBL.get(c['tipo'], '')} {os.path.basename(c['path'])[-9:-4]}", c["path"]) for c in _rg_list(tpl)]
-            return gr.update(choices=ch, value=[])
-        def _bump_(n): return (n or 0) + 1
+                            with gr.Row():
+                                b = gr.Button("🔄", size="sm", min_width=40)
+                                d = gr.Button("🗑️", size="sm", min_width=40, variant="stop")
+                            b.click(lambda t, _p=c["path"]: _rg_regen(t, [_p]), [tpl_dd], [status]).then(_bump_, [tick], [tick])
+                            d.click(lambda t, _p=c["path"]: _rg_delete(t, [_p]), [tpl_dd], [status]).then(_bump_, [tick], [tick])
 
         # eventos
         tpl_dd.change(lambda t: _rg_estilo(t), [tpl_dd], [modo])
         modo.change(lambda m: (gr.update(visible=m == "Got Talent"), gr.update(visible=m == "La Voz")), [modo], [g_gt, g_lv])
-        tail = lambda ev: ev.then(_bump_, [tick], [tick]).then(_choices, [tpl_dd], [sel])
+        tail = lambda ev: ev.then(_bump_, [tick], [tick])
 
-        def _gt(tpl, n, *a, juezes):
+        def _gt(tpl, n, half, addm, *a, juezes):
             def _f():
-                b = _rg_prep(tpl); return _rg_run(b, _rg_gt_jobs(b, a[:4], a[4:8], n, juezes))
+                b = _rg_prep(tpl); return _rg_run(b, _rg_gt_jobs(b, a[:4], a[4:8], n, juezes, half), add=(addm == _RG_ADD))
             return _rg_exec(_f)
-        gt_in = [tpl_dd, n_gt] + gt_img + gt_pr
+        gt_in = [tpl_dd, n_gt, gt_half, add_mode] + gt_img + gt_pr
         for j, b in enumerate(gt_b, 1):
             tail(b.click(lambda *a, _j=j: _gt(*a, juezes=[_j]), gt_in, [status]))
         tail(gt_all.click(lambda *a: _gt(*a, juezes=[1, 2, 3, 4]), gt_in, [status]))
 
-        def _lv(tpl, na, ng, nd, *a, juezes):
+        def _lv(tpl, na, ng, nd, addm, *a, juezes):
             def _f():
                 b = _rg_prep(tpl)
-                return _rg_run(b, _rg_lv_jobs(b, a[0:4], a[4:8], a[8:12], a[12:16], a[16:20], na, ng, nd, juezes))
+                return _rg_run(b, _rg_lv_jobs(b, a[0:4], a[4:8], a[8:12], a[12:16], a[16:20], na, 1, nd, juezes), add=(addm == _RG_ADD))
             return _rg_exec(_f)
-        lv_in = [tpl_dd, n_a, n_g, n_d] + lv_ia + lv_id + lv_pa + lv_pg + lv_pd
+        lv_in = [tpl_dd, n_a, n_g, n_d, add_mode] + lv_ia + lv_id + lv_pa + lv_pg + lv_pd
         for j, b in enumerate(lv_b, 1):
             tail(b.click(lambda *a, _j=j: _lv(*a, juezes=[_j]), lv_in, [status]))
         tail(lv_all.click(lambda *a: _lv(*a, juezes=[1, 2, 3, 4]), lv_in, [status]))
 
-        btn_ref.click(_bump_, [tick], [tick]).then(_choices, [tpl_dd], [sel])
-        b_sel.click(lambda t, s: _rg_regen(t, s or []), [tpl_dd, sel], [status])
-        b_selall.click(lambda t: gr.update(value=[c["path"] for c in _rg_list(t)]), [tpl_dd], [sel])
+        def _sel_regen(t):
+            ps = list(_RG_SEL)
+            if not ps: return "Marca al menos un clip."
+            r = _rg_regen(t, ps)
+            if r != _BUSY_MSG: _RG_SEL.clear()
+            return r
+        def _sel_del(t):
+            ps = list(_RG_SEL)
+            if not ps: return "Marca al menos un clip."
+            return _rg_delete(t, ps)
+        def _sel_all(t): _RG_SEL.clear(); _RG_SEL.update(c["path"] for c in _rg_list(t))
+        def _sel_none(): _RG_SEL.clear()
+
+        btn_ref.click(_bump_, [tick], [tick])
+        b_sel.click(_sel_regen, [tpl_dd], [status]).then(_bump_, [tick], [tick])
+        b_del.click(_sel_del, [tpl_dd], [status]).then(_bump_, [tick], [tick])
+        b_selall.click(_sel_all, [tpl_dd], []).then(_bump_, [tick], [tick])
+        b_selnone.click(_sel_none, [], []).then(_bump_, [tick], [tick])

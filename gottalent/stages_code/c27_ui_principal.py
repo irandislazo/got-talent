@@ -157,16 +157,19 @@ def ui_etapa1_paso(key, upload_file, personaje, p_reemplazar, edad, vestuario, p
             sd.generate_text2img(p1, out_path, W_9_16, H_9_16, cp["steps_A"], cp["cfg"], seed=cp["seed"])
 
         elif key == "B":
-            if e1_usa_h3():
-                return "ℹ️ B no se usa con H3-Image: A es la imagen maestra (cerca + cuerpo completo).", None
             ref_a = os.path.join(img_dir, fname_map["A"])
             if not os.path.exists(ref_a):
                 return "❌ Necesitas la imagen A primero.", None
             sd.edit_with_refs(PROMPT_2_CUERPO_COMPLETO, [ref_a], out_path, W_9_16, H_9_16, cp["steps_edit"], cp["cfg"], seed=cp["seed"])
 
         elif key in ("C", "E", "F", "G"):
-            _idk = "A" if e1_usa_h3() else "B"
+            _idk = "B" if (key in ("E", "F", "G") or not e1_usa_h3()) else "A"   # H3: C usa A; E/F/G usan B
             ref_b = os.path.join(img_dir, fname_map[_idk])
+            if _idk == "B" and e1_usa_h3() and not os.path.exists(ref_b):   # H3: B se crea desde A si aún no existe
+                _ra = os.path.join(img_dir, fname_map["A"])
+                if not os.path.exists(_ra):
+                    return "❌ Necesitas la imagen A primero.", None
+                sd.edit_with_refs(PROMPT_2_CUERPO_COMPLETO, [_ra], ref_b, W_9_16, H_9_16, cp["steps_edit"], cp["cfg"], seed=cp["seed"])
             if not os.path.exists(ref_b):
                 return f"❌ Necesitas la imagen {_idk} primero.", None
             if key == "C":
