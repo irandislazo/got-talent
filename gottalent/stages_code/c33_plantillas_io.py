@@ -8,7 +8,7 @@
 # - Exportar solo LEE tu proyecto. Funciones con prefijo _tp_ / tp_ para no pisar otras celdas.
 # ═══════════════════════════════════════════════════════════════
 import os, re, json, time, shutil, zipfile
-from gottalent import nui
+import gradio as gr
 
 _TP_OUT  = globals().get("OUTPUT_DIR") or "/kaggle/working/VideoAutomationProject"
 _TP_TPL  = os.path.realpath(globals().get("PLANTILLAS_DIR") or f"{_TP_OUT}/plantillas")
@@ -97,7 +97,7 @@ def tp_resumen(slug, incl_jueces):
     elif incl_jueces: t += "\n\nℹ️ No hay voces clonadas de jueces en voice_refs/jueces."
     return t + f"\n\n💾 Libre en /kaggle/tmp: {_tp_fmt(shutil.disk_usage('/kaggle/tmp').free)}"
 
-def tp_exportar(slug, incl_jueces, destino, progress=nui.Progress()):
+def tp_exportar(slug, incl_jueces, destino, progress=gr.Progress()):
     if not slug:
         return "⚠️ Elige una plantilla.", None
     if destino not in _TP_DESTINOS:
@@ -148,7 +148,7 @@ def tp_exportar(slug, incl_jueces, destino, progress=nui.Progress()):
 def tp_refrescar_export(incl_jueces):
     ch = _tp_lista()
     v = ch[0][1] if ch else None
-    return nui.update(choices=ch, value=v), tp_resumen(v, incl_jueces)
+    return gr.update(choices=ch, value=v), tp_resumen(v, incl_jueces)
 
 # ───────────────────────── IMPORTAR ─────────────────────────
 def _tp_escanear():
@@ -258,7 +258,7 @@ def _tp_reescribir_json(carpeta, viejo, nuevo):
                     pass
     return n
 
-def tp_importar(upload, sel, manual, modo, restaurar_jueces, progress=nui.Progress()):
+def tp_importar(upload, sel, manual, modo, restaurar_jueces, progress=gr.Progress()):
     h = None
     stage = None
     try:
@@ -368,46 +368,46 @@ def tp_importar(upload, sel, manual, modo, restaurar_jueces, progress=nui.Progre
             shutil.rmtree(stage, ignore_errors=True)
 
 def tp_refrescar_import():
-    return nui.update(choices=_tp_escanear(), value=None)
+    return gr.update(choices=_tp_escanear(), value=None)
 
 # ───────────────────────── UI ─────────────────────────
 _c0 = _tp_lista()
 _s0 = _c0[0][1] if _c0 else None
-with nui.Blocks(title="📦 Plantillas: exportar / importar") as demo_plantillas:
-    nui.Markdown("## 📦 Plantillas: exportar / importar entre cuentas de Kaggle")
-    with nui.Tab("📤 Exportar plantilla"):
-        with nui.Row():
-            dd_tpl = nui.Dropdown(choices=_c0, value=_s0, label="Plantilla a exportar", scale=4)
-            btn_ref = nui.Button("🔄 Refrescar", scale=1)
-        chk_jue = nui.Checkbox(value=True, label="Incluir voces clonadas de los jueces (voice_refs/jueces, archivos pequeños)")
-        dd_dest = nui.Dropdown(choices=_TP_DESTINOS, value=_TP_DESTINOS[0],
+with gr.Blocks(title="📦 Plantillas: exportar / importar") as demo_plantillas:
+    gr.Markdown("## 📦 Plantillas: exportar / importar entre cuentas de Kaggle")
+    with gr.Tab("📤 Exportar plantilla"):
+        with gr.Row():
+            dd_tpl = gr.Dropdown(choices=_c0, value=_s0, label="Plantilla a exportar", scale=4)
+            btn_ref = gr.Button("🔄 Refrescar", scale=1)
+        chk_jue = gr.Checkbox(value=True, label="Incluir voces clonadas de los jueces (voice_refs/jueces, archivos pequeños)")
+        dd_dest = gr.Dropdown(choices=_TP_DESTINOS, value=_TP_DESTINOS[0],
                               label="Dónde guardar el .zip (/kaggle/tmp = más espacio, no persiste · /kaggle/working = persiste como output)")
-        resumen = nui.Markdown(tp_resumen(_s0, True))
-        btn_exp = nui.Button("📤 Exportar plantilla", variant="primary")
-        out_exp = nui.Textbox(label="Resultado", interactive=False, lines=5)
-        f_out = nui.File(label="Descargar .zip", interactive=False)
+        resumen = gr.Markdown(tp_resumen(_s0, True))
+        btn_exp = gr.Button("📤 Exportar plantilla", variant="primary")
+        out_exp = gr.Textbox(label="Resultado", interactive=False, lines=5)
+        f_out = gr.File(label="Descargar .zip", interactive=False)
         for comp in (dd_tpl, chk_jue):
             comp.change(tp_resumen, [dd_tpl, chk_jue], [resumen])
         btn_ref.click(tp_refrescar_export, [chk_jue], [dd_tpl, resumen])
         btn_exp.click(tp_exportar, [dd_tpl, chk_jue, dd_dest], [out_exp, f_out])
-    with nui.Tab("📥 Importar plantilla"):
-        nui.Markdown("Indica el origen de **una** forma (si hay varias manda: subida → ruta escrita → lista).")
-        with nui.Row():
-            dd_org = nui.Dropdown(choices=_tp_escanear(), value=None, allow_custom_value=True, scale=4,
+    with gr.Tab("📥 Importar plantilla"):
+        gr.Markdown("Indica el origen de **una** forma (si hay varias manda: subida → ruta escrita → lista).")
+        with gr.Row():
+            dd_org = gr.Dropdown(choices=_tp_escanear(), value=None, allow_custom_value=True, scale=4,
                                  label="Detectado en /kaggle/input y rutas habituales (.zip o carpeta)")
-            btn_bus = nui.Button("🔄 Buscar de nuevo", scale=1)
-        tb_man = nui.Textbox(label="…o escribe la ruta de un .zip o de una carpeta", placeholder="/kaggle/input/mi-dataset/...")
-        f_sub = nui.File(label="…o sube aquí el .zip (para archivos grandes es más rápido usar un Dataset)",
+            btn_bus = gr.Button("🔄 Buscar de nuevo", scale=1)
+        tb_man = gr.Textbox(label="…o escribe la ruta de un .zip o de una carpeta", placeholder="/kaggle/input/mi-dataset/...")
+        f_sub = gr.File(label="…o sube aquí el .zip (para archivos grandes es más rápido usar un Dataset)",
                         file_types=[".zip"], type="filepath")
-        rd_modo = nui.Radio(choices=_TP_MODOS, value=_TP_MODOS[0], label="Si ya existe una plantilla con el mismo nombre")
-        chk_rest = nui.Checkbox(value=False,
+        rd_modo = gr.Radio(choices=_TP_MODOS, value=_TP_MODOS[0], label="Si ya existe una plantilla con el mismo nombre")
+        chk_rest = gr.Checkbox(value=False,
                                label="Restaurar voces clonadas de jueces (son globales: sobrescriben las que tengas ahora)")
-        with nui.Row():
-            btn_ver = nui.Button("🔍 Ver qué contiene", variant="secondary")
-            btn_imp = nui.Button("📥 Importar plantilla", variant="primary")
-        out_imp = nui.Textbox(label="Resultado", interactive=False, lines=8)
+        with gr.Row():
+            btn_ver = gr.Button("🔍 Ver qué contiene", variant="secondary")
+            btn_imp = gr.Button("📥 Importar plantilla", variant="primary")
+        out_imp = gr.Textbox(label="Resultado", interactive=False, lines=8)
         btn_bus.click(tp_refrescar_import, [], [dd_org])
         btn_ver.click(tp_inspeccionar, [f_sub, dd_org, tb_man], [out_imp])
         btn_imp.click(tp_importar, [f_sub, dd_org, tb_man, rd_modo, chk_rest], [out_imp])
 
-demo_plantillas.launch()
+demo_plantillas.queue().launch(share=True, prevent_thread_lock=True, show_error=True, allowed_paths=_TP_DESTINOS)

@@ -1,4 +1,4 @@
-import sys, time, traceback, threading, __main__
+import sys, time, traceback, __main__
 from pathlib import Path
 from . import stages as S
 
@@ -22,67 +22,63 @@ def _run_stage(n, i, total):
         raise
     print(f"✓ {_file(n).stem} ({time.time()-t:.0f}s)", flush=True)
 
-def run(skip=(), only=None, desde=None, ui=True, extras=True):
-    """Ejecuta setup + UI nativa (ipywidgets) bajo la celda.
+def run(skip=(), only=None, desde=None, ui=True, extras=True, share=True):
+    """Ejecuta setup + UI y la abre SOLO como enlace (sin iframe bajo la celda).
     skip=[...] celdas a saltar · only=[...] solo esas · desde=N empieza en la celda N."""
     seq = list(only) if only else [n for n in S.SETUP if n not in skip]
     if desde is not None and desde in seq: seq = seq[seq.index(desde):]
     for i, n in enumerate(seq, 1):
         _run_stage(n, i, len(seq))
-    if ui: return launch_ui(extras=extras)
+    if ui: return launch_ui(extras=extras, share=share)
 
-def launch_ui(extras=True):
+def launch_ui(extras=True, share=True):
+    import gradio as gr
+    paths, orig = [], gr.Blocks.launch
+    def _fake(self, *a, **k):                    # captura allowed_paths, no lanza nada
+        paths.extend(k.get("allowed_paths") or []); return (self, None, None)
+    gr.Blocks.launch = _fake
     try:
-        import ipywidgets
-        from . import nui
-    except BaseException:
-        print("❌ ipywidgets no disponible en el kernel:\n" + traceback.format_exc()); raise
-    print(f"▶ Construyendo UI (ipywidgets {ipywidgets.__version__})…", flush=True)
-    NS["nui"] = nui
-    nui._SUPPRESS[0] = True                      # construir sin mostrar todavía
-    _done = threading.Event(); _t0 = time.time(); _mt = threading.main_thread().ident
-    def _wd():
-        while not _done.wait(30):
-            fr = sys._current_frames().get(_mt)
-            print(f"⏳ Construyendo UI desde hace {time.time()-_t0:.0f}s; ahora en:\n" +
-                  "".join(traceback.format_stack(fr)[-6:]) if fr else "", flush=True)
-    threading.Thread(target=_wd, daemon=True).start()
-    try:
-        try: _exec(S.UI)
-        except BaseException:
-            print(f"❌ Falló la construcción de la UI:\n{traceback.format_exc()}"); raise
+        _exec(S.UI)
         if extras:
             for n, var, _t in S.EXTRA_TABS:
                 try: _exec(n)
                 except BaseException: print(f"⚠ Pestaña extra omitida ({_file(n).stem}):\n{traceback.format_exc()}")
-        demo = NS["demo"]
-        if extras:
-            with demo:
-                with NS["_main_tabs"]:
-                    for n, var, title in S.EXTRA_TABS:
-                        b = NS.get(var)
-                        if b is None: continue
-                        try:
-                            with nui.Tab(title): b.render()
-                        except BaseException:
-                            print(f"⚠ No se pudo montar «{title}»:\n{traceback.format_exc()}")
     finally:
-        nui._SUPPRESS[0] = False
-        _done.set()
-    print(f"✓ UI construida en {time.time()-_t0:.1f}s", flush=True)
-    try:
-        demo.launch()
-        demo.start_all()
-    except BaseException:
-        print(f"❌ Falló al mostrar la UI:\n{traceback.format_exc()}"); raise
-    print("🎬 UI LISTA ↓ (debajo de esta celda)", flush=True)
-    NS["demo"] = demo
-    return None
+        gr.Blocks.launch = orig
+    demo = NS["demo"]
+    if extras:
+        with demo:
+            with NS["_main_tabs"]:
+                for n, var, title in S.EXTRA_TABS:
+                    b = NS.get(var)
+                    if b is None: continue
+                    try:
+                        with gr.Tab(title): b.render()
+                    except BaseException:
+                        print(f"⚠ No se pudo montar «{title}»:\n{traceback.format_exc()}")
+    kw = dict(share=share, show_error=True, inline=False, prevent_thread_lock=True)
+    if paths: kw["allowed_paths"] = list(dict.fromkeys(paths))
+    _, local, public = demo.queue(max_size=10).launch(**kw)
+    url = public or local
+    print(f"\n{'█'*60}\n🎬 UI LISTA → abre este enlace en una pestaña nueva:\n   {url}\n{'█'*60}")
+    NS["UI_URL"] = url
+    return url
 
 def tool(nombre):
-    """Ejecuta una celda suelta; si es una mini-UI, se muestra bajo la celda."""
+    """Ejecuta una celda suelta. Si abre una UI Gradio, solo muestra el enlace (sin iframe)."""
     n = S.TOOLS.get(nombre)
     if n is None: raise KeyError(f"Herramientas: {', '.join(S.TOOLS)}")
-    from . import nui
-    NS["nui"] = nui
-    _exec(n)
+    orig = None
+    try:
+        import gradio as gr
+        orig = gr.Blocks.launch
+        def _l(self, *a, **k):
+            k["inline"] = False
+            return orig(self, *a, **k)
+        gr.Blocks.launch = _l
+    except Exception:
+        pass
+    try:
+        _exec(n)
+    finally:
+        if orig is not None: gr.Blocks.launch = orig

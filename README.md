@@ -13,7 +13,7 @@ import sys; sys.path.insert(0, "/kaggle/working/got-talent"); import gottalent; 
 ```
 **Paso 0 (celda aparte, solo en sesión nueva):** `import sys; sys.path.insert(0,"/kaggle/working/got-talent"); import gottalent; gottalent.tool("cuda")` → compila CUDA y reinicia el kernel (confirma el reinicio). Después ejecuta el paso del `run()`.
 
-La UI es **nativa (ipywidgets)** y aparece bajo la celda: sin servidores web, puertos ni túneles.
+Al terminar imprime el enlace público (`share`) de la UI; ábrelo en otra pestaña (no se muestra bajo la celda).
 
 ## Opciones
 - `gottalent.run(skip=[1])` salta celdas · `run(only=[27])`… · `run(desde=13)` · `run(extras=False)`

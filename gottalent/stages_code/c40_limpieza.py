@@ -10,7 +10,7 @@
 # - Independiente: abre su propio enlace, no necesita la UI principal.
 # ═══════════════════════════════════════════════════════════════
 import os, re, json, shutil, time
-from gottalent import nui
+import gradio as gr
 
 _OUT   = globals().get("OUTPUT_DIR") or "/kaggle/working/VideoAutomationProject"
 _VID   = os.path.realpath(globals().get("VIDEOS_DIR") or f"{_OUT}/videos")
@@ -101,7 +101,7 @@ def _disk_html():
 
 def _updates():
     vids, tpls = _escanear()
-    return nui.update(choices=_choices_v(vids), value=[]), nui.update(choices=_choices_t(tpls), value=[])
+    return gr.update(choices=_choices_v(vids), value=[]), gr.update(choices=_choices_t(tpls), value=[])
 
 def _validar(sel_v, sel_t):
     # Revalida contra un escaneo nuevo: solo se borra lo que este escáner reconoce bajo /videos y /plantillas.
@@ -121,7 +121,7 @@ def ui_calcular(sel_v, sel_t):
 def ui_pedir_confirmacion(sel_v, sel_t):
     v, t = _validar(sel_v, sel_t)
     if not (v or t):
-        return nui.update(visible=False), "ℹ️ No has marcado nada.", nui.update(visible=False, value=False)
+        return gr.update(visible=False), "ℹ️ No has marcado nada.", gr.update(visible=False, value=False)
     av, at = _activos()
     lineas = []
     for _, x in v:
@@ -135,10 +135,10 @@ def ui_pedir_confirmacion(sel_v, sel_t):
     if t:
         md += ("\n\n🚨 **Las plantillas contienen tus imágenes de jueces, voces y reacciones y NO se pueden "
                "regenerar.** Marca la casilla de abajo para confirmar que quieres borrarlas.")
-    return nui.update(visible=True), md, nui.update(visible=bool(t), value=False)
+    return gr.update(visible=True), md, gr.update(visible=bool(t), value=False)
 
 def ui_cancelar():
-    return nui.update(visible=False), "Cancelado. No se borró nada.", nui.update(visible=False, value=False)
+    return gr.update(visible=False), "Cancelado. No se borró nada.", gr.update(visible=False, value=False)
 
 def _limpiar_ui_state(borrados_v, borrados_t):
     try:
@@ -157,11 +157,11 @@ def ui_borrar(sel_v, sel_t, ack_plantillas):
     v, t = _validar(sel_v, sel_t)
     if t and not ack_plantillas:
         return ("⛔ Para borrar plantillas marca la casilla de aviso. No se borró nada.",
-                _disk_html(), nui.update(visible=True), nui.update(), *[nui.update(), nui.update()],
-                nui.update(visible=True))
+                _disk_html(), gr.update(visible=True), gr.update(), *[gr.update(), gr.update()],
+                gr.update(visible=True))
     if not (v or t):
-        return ("ℹ️ No había nada válido que borrar.", _disk_html(), nui.update(visible=False), "",
-                *_updates(), nui.update(visible=False, value=False))
+        return ("ℹ️ No había nada válido que borrar.", _disk_html(), gr.update(visible=False), "",
+                *_updates(), gr.update(visible=False, value=False))
     antes = _free("/kaggle/working")
     res, liberado, bv, bt = [], 0, set(), set()
     for tipo, x in v + t:
@@ -184,36 +184,36 @@ def ui_borrar(sel_v, sel_t, ack_plantillas):
         res.append("ℹ️ Si borraste el video/plantilla activo, en la UI principal pulsa «📋 Listar» y elige otro (o crea uno nuevo).")
     try: log("[LIMPIEZA UI] " + " | ".join(r for r in res if r))
     except Exception: pass
-    return ("\n".join(res), _disk_html(), nui.update(visible=False), "", *_updates(),
-            nui.update(visible=False, value=False))
+    return ("\n".join(res), _disk_html(), gr.update(visible=False), "", *_updates(),
+            gr.update(visible=False, value=False))
 
 def ui_refrescar():
     return (_disk_html(), *_updates(), "Nada marcado.")
 
 # ── Interfaz ────────────────────────────────────────────────
 _v0, _t0 = _escanear()
-with nui.Blocks(title="🧹 Limpieza de videos y plantillas") as demo_limpieza:
-    nui.Markdown("## 🧹 Limpieza de videos y plantillas\n"
+with gr.Blocks(title="🧹 Limpieza de videos y plantillas") as demo_limpieza:
+    gr.Markdown("## 🧹 Limpieza de videos y plantillas\n"
                 "Marca lo que quieras eliminar. **Tú decides**: nada se borra hasta que confirmes.")
-    disco_html = nui.HTML(_disk_html())
-    btn_ref = nui.Button("🔄 Refrescar lista y espacio", variant="secondary")
+    disco_html = gr.HTML(_disk_html())
+    btn_ref = gr.Button("🔄 Refrescar lista y espacio", variant="secondary")
 
-    with nui.Group():
-        nui.Markdown("**🎬 Videos (proyectos)** — se borra la carpeta completa del video: imágenes, audios, clips y VIDEO_FINAL.")
-        cg_v = nui.CheckboxGroup(choices=_choices_v(_v0), value=[], label="", show_label=False)
-    with nui.Group():
-        nui.Markdown("**📁 Plantillas** — ⚠️ contienen tus imágenes de jueces, voces y reacciones (no se regeneran).")
-        cg_t = nui.CheckboxGroup(choices=_choices_t(_t0), value=[], label="", show_label=False)
+    with gr.Group():
+        gr.Markdown("**🎬 Videos (proyectos)** — se borra la carpeta completa del video: imágenes, audios, clips y VIDEO_FINAL.")
+        cg_v = gr.CheckboxGroup(choices=_choices_v(_v0), value=[], label="", show_label=False)
+    with gr.Group():
+        gr.Markdown("**📁 Plantillas** — ⚠️ contienen tus imágenes de jueces, voces y reacciones (no se regeneran).")
+        cg_t = gr.CheckboxGroup(choices=_choices_t(_t0), value=[], label="", show_label=False)
 
-    calc_md = nui.Markdown("Nada marcado.")
-    btn_borrar = nui.Button("🗑️ Eliminar los marcados…", variant="stop")
-    with nui.Group(visible=False) as confirm_box:
-        confirm_md = nui.Markdown("")
-        ack = nui.Checkbox(label="Entiendo que las plantillas marcadas se borran para siempre", value=False, visible=False)
-        with nui.Row():
-            btn_si = nui.Button("✅ Sí, eliminar definitivamente", variant="stop")
-            btn_no = nui.Button("↩️ Cancelar", variant="secondary")
-    resultado = nui.Textbox(label="Resultado", interactive=False, lines=8)
+    calc_md = gr.Markdown("Nada marcado.")
+    btn_borrar = gr.Button("🗑️ Eliminar los marcados…", variant="stop")
+    with gr.Group(visible=False) as confirm_box:
+        confirm_md = gr.Markdown("")
+        ack = gr.Checkbox(label="Entiendo que las plantillas marcadas se borran para siempre", value=False, visible=False)
+        with gr.Row():
+            btn_si = gr.Button("✅ Sí, eliminar definitivamente", variant="stop")
+            btn_no = gr.Button("↩️ Cancelar", variant="secondary")
+    resultado = gr.Textbox(label="Resultado", interactive=False, lines=8)
 
     cg_v.change(ui_calcular, [cg_v, cg_t], [calc_md])
     cg_t.change(ui_calcular, [cg_v, cg_t], [calc_md])
@@ -222,4 +222,4 @@ with nui.Blocks(title="🧹 Limpieza de videos y plantillas") as demo_limpieza:
     btn_si.click(ui_borrar, [cg_v, cg_t, ack], [resultado, disco_html, confirm_box, confirm_md, cg_v, cg_t, ack])
     btn_ref.click(ui_refrescar, [], [disco_html, cg_v, cg_t, calc_md])
 
-demo_limpieza.launch()
+demo_limpieza.queue().launch(share=True, prevent_thread_lock=True, show_error=True)

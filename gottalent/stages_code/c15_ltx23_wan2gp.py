@@ -299,6 +299,7 @@ WAN2GP_DIR = os.environ.get("WAN2GP_DIR23", "/tmp/ltx23/Wan2GP")
 # Videos are saved in the working folder (/kaggle/working/outputs), visible in Kaggle's Output panel
 OUTPUT_DIR = "/tmp/ltx23/outputs"
 os.makedirs(OUTPUT_DIR, exist_ok=True)
+os.environ.setdefault("GRADIO_TEMP_DIR", os.path.join(OUTPUT_DIR, ".gradio_cache"))
 if WAN2GP_DIR not in sys.path:
     sys.path.insert(0, WAN2GP_DIR)
 if os.path.exists(WAN2GP_DIR):
@@ -716,7 +717,7 @@ offload.shared_state["_attention"] = "sdpa"
 print("\n✅ Setup complete! Distilled Audio-to-Video pipeline active.")
 sys.stdout.flush()
 
-# ==== 7. ENTRADA PARA LA AUTOMATIZACIÓN (sustituye la UI original; mismo pipeline del notebook) ====
+# ==== 7. ENTRADA PARA LA AUTOMATIZACIÓN (sustituye la UI Gradio; mismo pipeline del notebook) ====
 def snap_frames(n, max_frames=481):
     k = max(0, round((int(n) - 1) / 8))
     return int(max(49, min(8 * k + 1, max_frames)))

@@ -45,7 +45,7 @@ def get_current_vp() -> VideoProject:
 # ---------------------------------------------------------------
 def ui_refresh_templates():
     opts = listar_plantillas()
-    return nui.update(
+    return gr.update(
         choices=[(n, slug) for (n, slug) in opts],
         value=(
             CURRENT_TEMPLATE if CURRENT_TEMPLATE

@@ -1,5 +1,5 @@
 # ═══════════════════════════════════════════════════════════════
-# CELDA 18 (v7): UI NATIVA (ipywidgets) — ESTILO AIQUEST + VOZ CONCURSANTE
+# CELDA 18 (v7): UI GRADIO — ESTILO AIQUEST + VOZ CONCURSANTE
 #
 # NOVEDADES v7 (todo lo demás intacto):
 #   - 🖼️ Preview con imágenes en Etapas 2 y 4 (audio + imagen, sin lipsync) y
@@ -47,7 +47,7 @@ except Exception as e:
 
 
 
-from gottalent import nui
+import gradio as gr
 import sys
 import os
 import time
@@ -63,7 +63,7 @@ _LTX_PATHS   = globals().get("_LTX_PATHS", {})
 
 def _get_vp() -> VideoProject:
     if not _CUR_VP_DIR or not os.path.isdir(_CUR_VP_DIR):
-        raise nui.Error("No hay video activo. Crea un proyecto primero.")
+        raise gr.Error("No hay video activo. Crea un proyecto primero.")
     return VideoProject(_CUR_VP_DIR)
 
 def _set_vp(vp_dir: str, tpl_slug: str):
@@ -265,12 +265,12 @@ def ui_etapa1_todo(personaje, p_reemplazar, edad, vestuario, planos,
 def ui_upload_contestant_audio(audio_file):
     """Procesa el audio subido: convierte + transcribe + actualiza estado."""
     if audio_file is None:
-        return "❌ No se recibió archivo de audio.", "", "", nui.update(interactive=False)
+        return "❌ No se recibió archivo de audio.", "", "", gr.update(interactive=False)
     src = audio_file if isinstance(audio_file, str) else getattr(audio_file, "name", "")
     if not src or not os.path.exists(src):
-        return "❌ Archivo inválido.", "", "", nui.update(interactive=False)
+        return "❌ Archivo inválido.", "", "", gr.update(interactive=False)
     texto, idioma, msg = process_contestant_upload(src)
-    return msg, texto, idioma, nui.update(interactive=bool(texto))
+    return msg, texto, idioma, gr.update(interactive=bool(texto))
 
 
 def ui_generate_clone_preview(ref_text_box, preview_text_box):
@@ -299,7 +299,7 @@ def ui_adopt_design_as_ref(design_instruct_box):
     """Adopta el preview de VoiceDesign como referencia de clonación."""
     instruct = design_instruct_box.strip() if design_instruct_box else ""
     ref_wav, msg = adopt_design_as_reference(instruct)
-    return msg, nui.update(interactive=True)
+    return msg, gr.update(interactive=True)
 
 
 def ui_validate_contestant_voice():
@@ -460,11 +460,11 @@ def ui_refresh_tpl():
     opts = listar_plantillas()
     choices = [(n, s) for (n, s) in opts]
     val = _CUR_TPL if _CUR_TPL else (choices[0][1] if choices else None)
-    return nui.update(choices=choices, value=val)
+    return gr.update(choices=choices, value=val)
 
 def ui_crear_plantilla(nombre, estilo="got_talent"):
     if not nombre or not nombre.strip():
-        return "❌ Escribe un nombre.", nui.update()
+        return "❌ Escribe un nombre.", gr.update()
     base = crear_plantilla(nombre.strip())
     meta = cargar_plantilla(os.path.basename(base))
     meta["estilo"] = estilo if estilo in ("got_talent", "la_voz") else "got_talent"
@@ -590,7 +590,7 @@ def ui_subir_assets_juez_independiente(tpl_slug, j1_img, j1_audios, j2_img, j2_a
 
 def ui_nuevo_video(tpl_slug, personaje):
     if not tpl_slug:
-        return "❌ Selecciona plantilla.", "", nui.update()
+        return "❌ Selecciona plantilla.", "", gr.update()
     try:
         vp = create_new_video_project(tpl_slug, personaje)
         vp.estado["plantilla_slug"] = tpl_slug
@@ -600,7 +600,7 @@ def ui_nuevo_video(tpl_slug, personaje):
         _set_vp(vp.video_dir, tpl_slug)
         return f"✅ Video activo: {os.path.basename(vp.video_dir)}", vp.video_dir, ui_refresh_tpl()
     except Exception as e:
-        return f"❌ Error: {e}", "", nui.update()
+        return f"❌ Error: {e}", "", gr.update()
 
 
 def ui_descargar_ltx(preset_label: str):
@@ -781,7 +781,7 @@ def ui_generar_solo_guion(etapa, tpl, personaje, historia, model_id):
     except Exception as e:
         import traceback
         log(f"[UI guion {etapa}] ❌ {e}\n{traceback.format_exc()[-1200:]}")
-        return f"❌ Error generando guion: {e}", nui.update(), nui.update()
+        return f"❌ Error generando guion: {e}", gr.update(), gr.update()
 
 def ui_regen_frag(tpl, personaje, etapa_sel, frag_idx, nuevo_texto):
     try:
@@ -920,7 +920,7 @@ def ui_listar_videos():
     val = _CUR_VP_DIR if _CUR_VP_DIR and os.path.isdir(_CUR_VP_DIR) else (dirs[0] if dirs else None)
     if val and all(c[1]!=val for c in choices):
         choices.insert(0, (_video_label(val), val))
-    return nui.update(choices=choices, value=val)
+    return gr.update(choices=choices, value=val)
 
 def ui_scan_ultimo_video():
     global _CUR_VP_DIR, _CUR_TPL
@@ -936,8 +936,8 @@ def ui_scan_ultimo_video():
             if tpl: _CUR_TPL = tpl
         except: pass
         _set_vp(sel, _CUR_TPL or "")
-        return _progress_text(sel), _gallery_images(sel), nui.update(choices=choices, value=sel), sel
-    return "No hay videos.\n1) Crea plantilla.\n2) Crea video.", [], nui.update(choices=choices, value=None), ""
+        return _progress_text(sel), _gallery_images(sel), gr.update(choices=choices, value=sel), sel
+    return "No hay videos.\n1) Crea plantilla.\n2) Crea video.", [], gr.update(choices=choices, value=None), ""
 
 def ui_cargar_video_seleccionado(video_path):
     global _CUR_VP_DIR, _CUR_TPL
@@ -1115,44 +1115,44 @@ def _mk_regen_cancion(clip_id):
         return ui_regen_clip_cancion(clip_id, tpl, personaje)
     return _fn
 
-# ── Timelines dinámicos (se llaman DENTRO del nui.Blocks) ─────
+# ── Timelines dinámicos (se llaman DENTRO del gr.Blocks) ─────
 def _make_dialog_timeline(etapa, tick, status_box, tpl_c, pj_c):
-    @nui.render(inputs=[tick])
+    @gr.render(inputs=[tick])
     def _render_dialog_tl(_t):
         data = ui_filas_timeline_dialogo(etapa)
-        nui.Markdown(data["msg"])
+        gr.Markdown(data["msg"])
         for r in data["rows"]:
-            with nui.Row(equal_height=True):
-                with nui.Column(scale=5, min_width=260):
-                    nui.Markdown(r["md"])
-                with nui.Column(scale=3, min_width=220):
+            with gr.Row(equal_height=True):
+                with gr.Column(scale=5, min_width=260):
+                    gr.Markdown(r["md"])
+                with gr.Column(scale=3, min_width=220):
                     if r["video"]:
-                        nui.Video(value=r["video"], height=150, interactive=False, show_label=False)
+                        gr.Video(value=r["video"], height=150, interactive=False, show_label=False)
                     elif r["audio"]:
-                        nui.Audio(value=r["audio"], type="filepath", interactive=False, show_label=False)
-                with nui.Column(scale=2, min_width=170):
-                    btn = nui.Button("🔄 Regenerar lipsync (LTX)", size="sm", variant="secondary")
+                        gr.Audio(value=r["audio"], type="filepath", interactive=False, show_label=False)
+                with gr.Column(scale=2, min_width=170):
+                    btn = gr.Button("🔄 Regenerar lipsync (LTX)", size="sm", variant="secondary")
                     btn.click(fn=_mk_regen_dialogo(etapa, r["idx"]),
                               inputs=[tpl_c, pj_c], outputs=[status_box]
                     ).then(fn=_bump, inputs=[tick], outputs=[tick])
 
 def _make_song_timeline(tick, status_box, tpl_c, pj_c):
-    @nui.render(inputs=[tick])
+    @gr.render(inputs=[tick])
     def _render_song_tl(_t):
         data = ui_filas_timeline_cancion()
-        nui.Markdown(data["msg"])
+        gr.Markdown(data["msg"])
         for r in data["rows"]:
             if not r["lipsync"]:
-                nui.Markdown(r["md"])
+                gr.Markdown(r["md"])
                 continue
-            with nui.Row(equal_height=True):
-                with nui.Column(scale=5, min_width=260):
-                    nui.Markdown(r["md"])
-                with nui.Column(scale=3, min_width=220):
+            with gr.Row(equal_height=True):
+                with gr.Column(scale=5, min_width=260):
+                    gr.Markdown(r["md"])
+                with gr.Column(scale=3, min_width=220):
                     if r["video"]:
-                        nui.Video(value=r["video"], height=150, interactive=False, show_label=False)
-                with nui.Column(scale=2, min_width=170):
-                    btn = nui.Button("🔄 Regenerar lipsync (LTX)", size="sm", variant="secondary")
+                        gr.Video(value=r["video"], height=150, interactive=False, show_label=False)
+                with gr.Column(scale=2, min_width=170):
+                    btn = gr.Button("🔄 Regenerar lipsync (LTX)", size="sm", variant="secondary")
                     btn.click(fn=_mk_regen_cancion(r["clip_id"]),
                               inputs=[tpl_c, pj_c], outputs=[status_box]
                     ).then(fn=_bump, inputs=[tick], outputs=[tick])
@@ -1391,27 +1391,27 @@ def _make_gen5s_extra_fn(key):
         return ui_gen_5s_extra(key, personaje, seed_v)
     return _fn
 
-# ── Lista dinámica (se llama DENTRO del nui.Blocks, igual que _make_song_timeline) ──
+# ── Lista dinámica (se llama DENTRO del gr.Blocks, igual que _make_song_timeline) ──
 def _make_clips5s_panel(tick, status_box, pj_c, seed_c):
-    @nui.render(inputs=[tick])
+    @gr.render(inputs=[tick])
     def _render_clips5s(_t):
         data = ui_filas_clips5s()
-        nui.Markdown(data["msg"])
+        gr.Markdown(data["msg"])
         for r in data["rows"]:
-            with nui.Row(equal_height=True):
-                with nui.Column(scale=4, min_width=240):
-                    nui.Markdown(r["md"])
-                    up = nui.File(label="Reemplazar con un clip de mi PC",
+            with gr.Row(equal_height=True):
+                with gr.Column(scale=4, min_width=240):
+                    gr.Markdown(r["md"])
+                    up = gr.File(label="Reemplazar con un clip de mi PC",
                                  file_types=[".mp4", ".mov", ".webm", ".mkv", ".avi"],
                                  type="filepath")
-                with nui.Column(scale=3, min_width=220):
-                    nui.Video(value=r["path"], height=150, interactive=False, show_label=False)
-                with nui.Column(scale=2, min_width=170):
-                    b_regen = nui.Button("🔄 Regenerar (LTX)", size="sm", variant="secondary")
+                with gr.Column(scale=3, min_width=220):
+                    gr.Video(value=r["path"], height=150, interactive=False, show_label=False)
+                with gr.Column(scale=2, min_width=170):
+                    b_regen = gr.Button("🔄 Regenerar (LTX)", size="sm", variant="secondary")
                     b_regen.click(fn=_mk_regen_clip5s(r["path"]),
                                   inputs=[pj_c, seed_c], outputs=[status_box]
                     ).then(fn=_bump, inputs=[tick], outputs=[tick])
-                    b_up = nui.Button("📤 Usar mi clip", size="sm", variant="secondary")
+                    b_up = gr.Button("📤 Usar mi clip", size="sm", variant="secondary")
                     b_up.click(fn=_mk_reemplazar_clip5s(r["path"]),
                                inputs=[up], outputs=[status_box]
                     ).then(fn=_bump, inputs=[tick], outputs=[tick])
@@ -1433,10 +1433,10 @@ def ui_automatizar(tpl, personaje, historia, model_e2, model_e4, fast_e2, fast_e
     # Generador: va mostrando el progreso. Cada etapa es independiente: si una falla se anota
     # y se continúa con las demás. Orden: Etapa 2 → Canción → Etapa 4.
     if not (inc_e2 or inc_cancion or inc_e4):
-        yield "❌ Marca al menos una etapa.", nui.update()
+        yield "❌ Marca al menos una etapa.", gr.update()
         return
     if not _GPU_LOCK.acquire(blocking=False):
-        yield _BUSY_MSG, nui.update()
+        yield _BUSY_MSG, gr.update()
         return
     lines, last_video = [], None
     def _snap():
@@ -1448,14 +1448,14 @@ def ui_automatizar(tpl, personaje, historia, model_e2, model_e4, fast_e2, fast_e
         preview = (modo_d == "preview")
         necesita_ltx = bool(inc_cancion) or (bool(inc_e2 or inc_e4) and not preview)
         if necesita_ltx and not _LTX_PATHS:
-            yield "❌ Descarga/inicializa LTX-2.5 primero (hace falta para lipsync y canción).", nui.update()
+            yield "❌ Descarga/inicializa LTX-2.5 primero (hace falta para lipsync y canción).", gr.update()
             return
 
         nombres = [n for n, a in (("Etapa 2", inc_e2), ("Canción", inc_cancion), ("Etapa 4", inc_e4)) if a]
         lines.append("📋 Plan: " + " → ".join(nombres) +
                      (f" | diálogos: {'PREVIEW con imágenes' if preview else 'completo con lipsync'}"
                       if (inc_e2 or inc_e4) else ""))
-        yield _snap(), nui.update()
+        yield _snap(), gr.update()
 
         def _run_dialog(etapa, hist, mid, fast):
             return ejecutar_etapa_dialogos(
@@ -1495,7 +1495,7 @@ def ui_automatizar(tpl, personaje, historia, model_e2, model_e4, fast_e2, fast_e
 
         for nombre, fn in pasos:
             lines.append(f"▶️ {nombre}...")
-            yield _snap(), nui.update()
+            yield _snap(), gr.update()
             try:
                 res = fn()
                 if res and os.path.exists(str(res)):
@@ -1505,7 +1505,7 @@ def ui_automatizar(tpl, personaje, historia, model_e2, model_e4, fast_e2, fast_e
                 import traceback
                 log(f"[AUTO {nombre}] ❌ {e}\n{traceback.format_exc()[-1500:]}")
                 lines.append(f"   ❌ {nombre}: {e}")
-            yield _snap(), (last_video if last_video else nui.update())
+            yield _snap(), (last_video if last_video else gr.update())
 
         if render_final:
             if preview and (inc_e2 or inc_e4):
@@ -1519,12 +1519,12 @@ def ui_automatizar(tpl, personaje, historia, model_e2, model_e4, fast_e2, fast_e
                 except Exception as e:
                     lines.append(f"❌ VIDEO FINAL: {e}")
         lines.append("✔️ Automatización terminada.")
-        yield _snap(), (last_video if last_video else nui.update())
+        yield _snap(), (last_video if last_video else gr.update())
     except Exception as e:
         import traceback
         log(f"[AUTO] ❌ {e}\n{traceback.format_exc()[-1500:]}")
         lines.append(f"❌ Error: {e}")
-        yield _snap(), nui.update()
+        yield _snap(), gr.update()
     finally:
         _GPU_LOCK.release()
 
@@ -1651,9 +1651,9 @@ def _barra_lote(barra, chks, fn_lote, tick, status_box, tpl_c, pj_c):
         return
     try:
         with barra:
-            b_all  = nui.Button("☑️ Marcar todos", size="sm", variant="secondary")
-            b_none = nui.Button("⬜ Desmarcar todos", size="sm", variant="secondary")
-            b_go   = nui.Button("🔄 Regenerar seleccionados (LTX)", size="sm", variant="primary")
+            b_all  = gr.Button("☑️ Marcar todos", size="sm", variant="secondary")
+            b_none = gr.Button("⬜ Desmarcar todos", size="sm", variant="secondary")
+            b_go   = gr.Button("🔄 Regenerar seleccionados (LTX)", size="sm", variant="primary")
         b_all.click(fn=_mk_marcar(len(chks), True), inputs=[], outputs=chks)
         b_none.click(fn=_mk_marcar(len(chks), False), inputs=[], outputs=chks)
         b_go.click(fn=fn_lote, inputs=[tpl_c, pj_c] + chks, outputs=[status_box]
@@ -1663,25 +1663,25 @@ def _barra_lote(barra, chks, fn_lote, tick, status_box, tpl_c, pj_c):
 
 # — Timelines con casilla «Elegir» por fragmento (mismas firmas que los originales) —
 def _make_dialog_timeline(etapa, tick, status_box, tpl_c, pj_c):
-    @nui.render(inputs=[tick])
+    @gr.render(inputs=[tick])
     def _render_dialog_tl(_t):
         data = ui_filas_timeline_dialogo(etapa)
-        nui.Markdown(data["msg"])
-        barra = nui.Row() if data["rows"] else None      # barra superior; se rellena al final
+        gr.Markdown(data["msg"])
+        barra = gr.Row() if data["rows"] else None      # barra superior; se rellena al final
         chks = []
         for r in data["rows"]:
-            with nui.Row(equal_height=True):
-                with nui.Column(scale=1, min_width=80):
-                    chks.append(nui.Checkbox(label="Elegir", value=False))
-                with nui.Column(scale=5, min_width=260):
-                    nui.Markdown(r["md"])
-                with nui.Column(scale=3, min_width=220):
+            with gr.Row(equal_height=True):
+                with gr.Column(scale=1, min_width=80):
+                    chks.append(gr.Checkbox(label="Elegir", value=False))
+                with gr.Column(scale=5, min_width=260):
+                    gr.Markdown(r["md"])
+                with gr.Column(scale=3, min_width=220):
                     if r["video"]:
-                        nui.Video(value=r["video"], height=150, interactive=False, show_label=False)
+                        gr.Video(value=r["video"], height=150, interactive=False, show_label=False)
                     elif r["audio"]:
-                        nui.Audio(value=r["audio"], type="filepath", interactive=False, show_label=False)
-                with nui.Column(scale=2, min_width=170):
-                    btn = nui.Button("🔄 Regenerar lipsync (LTX)", size="sm", variant="secondary")
+                        gr.Audio(value=r["audio"], type="filepath", interactive=False, show_label=False)
+                with gr.Column(scale=2, min_width=170):
+                    btn = gr.Button("🔄 Regenerar lipsync (LTX)", size="sm", variant="secondary")
                     btn.click(fn=_mk_regen_dialogo(etapa, r["idx"]),
                               inputs=[tpl_c, pj_c], outputs=[status_box]
                     ).then(fn=_bump, inputs=[tick], outputs=[tick])
@@ -1689,27 +1689,27 @@ def _make_dialog_timeline(etapa, tick, status_box, tpl_c, pj_c):
                     tick, status_box, tpl_c, pj_c)
 
 def _make_song_timeline(tick, status_box, tpl_c, pj_c):
-    @nui.render(inputs=[tick])
+    @gr.render(inputs=[tick])
     def _render_song_tl(_t):
         data = ui_filas_timeline_cancion()
-        nui.Markdown(data["msg"])
-        barra = nui.Row() if any(r["lipsync"] for r in data["rows"]) else None
+        gr.Markdown(data["msg"])
+        barra = gr.Row() if any(r["lipsync"] for r in data["rows"]) else None
         chks, ids = [], []
         for r in data["rows"]:
             if not r["lipsync"]:
-                nui.Markdown(r["md"])
+                gr.Markdown(r["md"])
                 continue
-            with nui.Row(equal_height=True):
-                with nui.Column(scale=1, min_width=80):
-                    chks.append(nui.Checkbox(label="Elegir", value=False))
+            with gr.Row(equal_height=True):
+                with gr.Column(scale=1, min_width=80):
+                    chks.append(gr.Checkbox(label="Elegir", value=False))
                     ids.append(r["clip_id"])
-                with nui.Column(scale=5, min_width=260):
-                    nui.Markdown(r["md"])
-                with nui.Column(scale=3, min_width=220):
+                with gr.Column(scale=5, min_width=260):
+                    gr.Markdown(r["md"])
+                with gr.Column(scale=3, min_width=220):
                     if r["video"]:
-                        nui.Video(value=r["video"], height=150, interactive=False, show_label=False)
-                with nui.Column(scale=2, min_width=170):
-                    btn = nui.Button("🔄 Regenerar lipsync (LTX)", size="sm", variant="secondary")
+                        gr.Video(value=r["video"], height=150, interactive=False, show_label=False)
+                with gr.Column(scale=2, min_width=170):
+                    btn = gr.Button("🔄 Regenerar lipsync (LTX)", size="sm", variant="secondary")
                     btn.click(fn=_mk_regen_cancion(r["clip_id"]),
                               inputs=[tpl_c, pj_c], outputs=[status_box]
                     ).then(fn=_bump, inputs=[tick], outputs=[tick])
@@ -1813,7 +1813,9 @@ if not getattr(ejecutar_etapa_dialogos, "_v9", False):
 # CSS AIQUEST MODERNO
 # ═══════════════════════════════════════════════════════════════
 AIQUEST_CSS = '''
-.gt-app { max-width: 1120px !important; margin: auto !important; }
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap');
+* { font-family: "Inter", sans-serif !important; }
+.gradio-container { max-width: 1120px !important; margin: auto !important; }
 .brand-header {
     text-align: center;
     background: linear-gradient(135deg, #6a11cb 0%, #2575fc 100%);
@@ -1826,23 +1828,23 @@ AIQUEST_CSS = '''
     background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%);
     border: 2px solid #6a11cb; border-radius: 12px; padding: 16px; margin: 12px 0;
 }
-.gt-primary.widget-button {
+button.primary {
     background: linear-gradient(135deg, #667eea 0%, #764ba2 100%) !important;
     color: white !important; font-weight: 600 !important; border-radius: 12px !important;
 }
-.gt-secondary.widget-button { border-radius: 10px !important; }
+button.secondary { border-radius: 10px !important; }
 .voice-validated { color: #4caf50 !important; font-weight: 700 !important; }
 .voice-pending   { color: #ff9800 !important; font-weight: 600 !important; }
 '''
 
 
 # ═══════════════════════════════════════════════════════════════
-# UI NATIVA (ipywidgets) v6
+# UI GRADIO v6
 # ═══════════════════════════════════════════════════════════════
-with nui.Blocks(css=AIQUEST_CSS, theme=nui.themes.Soft(),
+with gr.Blocks(css=AIQUEST_CSS, theme=gr.themes.Soft(),
                title="🎤 Audiciones — Got Talent / La Voz") as demo:
 
-    nui.HTML('''<div class="brand-header">
+    gr.HTML('''<div class="brand-header">
         <div class="brand-title">🎤 Sistema de Audiciones</div>
         <div class="brand-subtitle">
             Generación granular · Upload manual · Voz clonada consistente ·
@@ -1850,246 +1852,246 @@ with nui.Blocks(css=AIQUEST_CSS, theme=nui.themes.Soft(),
         </div>
     </div>''')
 
-    nui.Markdown("---")
+    gr.Markdown("---")
 
     # ────────────────────────────────────────────────────────
     # PLANTILLA + NUEVO VIDEO
     # ────────────────────────────────────────────────────────
-    with nui.Row():
-        with nui.Column(scale=3):
-            tpl_dd = nui.Dropdown(label="📁 Plantilla activa", choices=[], value=None,
+    with gr.Row():
+        with gr.Column(scale=3):
+            tpl_dd = gr.Dropdown(label="📁 Plantilla activa", choices=[], value=None,
                                  allow_custom_value=True)
-            with nui.Row():
-                new_tpl_box   = nui.Textbox(label="Nueva plantilla", value="Mi Plantilla")
-                new_tpl_style = nui.Dropdown(label="Estilo de plantilla",
+            with gr.Row():
+                new_tpl_box   = gr.Textbox(label="Nueva plantilla", value="Mi Plantilla")
+                new_tpl_style = gr.Dropdown(label="Estilo de plantilla",
                     choices=[("Got Talent (actual)", "got_talent"), ("La Voz (giros de jueces)", "la_voz")],
                     value="got_talent")
-                btn_crear_tpl = nui.Button("➕ Crear",  variant="primary")
-                btn_refresh_tpl = nui.Button("🔄")
-        with nui.Column(scale=2):
-            personaje    = nui.Dropdown(label="🎭 Concursante",
+                btn_crear_tpl = gr.Button("➕ Crear",  variant="primary")
+                btn_refresh_tpl = gr.Button("🔄")
+        with gr.Column(scale=2):
+            personaje    = gr.Dropdown(label="🎭 Concursante",
                                        choices=list(PERSONAJE_OPCIONES.keys()), value="Mujer")
-            p_reemplazar = nui.Dropdown(label="🔄 Reemplazar en plantilla",
+            p_reemplazar = gr.Dropdown(label="🔄 Reemplazar en plantilla",
                                        choices=list(PERSONAJE_OPCIONES.keys()), value="Mujer")
-            btn_nuevo_video = nui.Button("🎬 Crear NUEVO video", variant="primary")
-    with nui.Row():
-        status_main   = nui.Textbox(label="Estado",      interactive=False, scale=5)
-        video_dir_box = nui.Textbox(label="Directorio",  value=_CUR_VP_DIR,
+            btn_nuevo_video = gr.Button("🎬 Crear NUEVO video", variant="primary")
+    with gr.Row():
+        status_main   = gr.Textbox(label="Estado",      interactive=False, scale=5)
+        video_dir_box = gr.Textbox(label="Directorio",  value=_CUR_VP_DIR,
                                    interactive=False, scale=3)
-    _main_tabs = nui.Tabs()
+    _main_tabs = gr.Tabs()
     _main_tabs.__enter__()
 
     # ────────────────────────────────────────────────────────
     # REANUDAR
     # ────────────────────────────────────────────────────────
-    with nui.Tab("🔄 REANUDAR VIDEO EXISTENTE"):
-        with nui.Row():
-            video_selector = nui.Dropdown(
+    with gr.Tab("🔄 REANUDAR VIDEO EXISTENTE"):
+        with gr.Row():
+            video_selector = gr.Dropdown(
                 label="📂 Videos disponibles", choices=[], value=None,
                 allow_custom_value=True, scale=4)
-            btn_cargar  = nui.Button("▶️ Cargar",   variant="primary",   scale=1)
-            btn_refprog = nui.Button("🔄 Refrescar", variant="secondary", scale=1)
-            btn_listar  = nui.Button("📋 Listar",   variant="secondary", scale=1)
-        progreso_box     = nui.Textbox(label="Estado del proyecto", value="Cargando...",
+            btn_cargar  = gr.Button("▶️ Cargar",   variant="primary",   scale=1)
+            btn_refprog = gr.Button("🔄 Refrescar", variant="secondary", scale=1)
+            btn_listar  = gr.Button("📋 Listar",   variant="secondary", scale=1)
+        progreso_box     = gr.Textbox(label="Estado del proyecto", value="Cargando...",
                                       lines=18, interactive=False)
-        progreso_gallery = nui.Gallery(label="Imágenes Etapa 1", columns=4, height=200)
-        with nui.Row():
-            video_activo_label = nui.Textbox(
+        progreso_gallery = gr.Gallery(label="Imágenes Etapa 1", columns=4, height=200)
+        with gr.Row():
+            video_activo_label = gr.Textbox(
                 label="Video activo",
                 value=os.path.basename(_CUR_VP_DIR) if _CUR_VP_DIR else "Ninguno",
                 interactive=False, scale=4)
-            btn_abrir = nui.Button("📁 Ruta", scale=1)
-        ruta_label = nui.Textbox(label="Ruta completa", value=_CUR_VP_DIR, interactive=False)
+            btn_abrir = gr.Button("📁 Ruta", scale=1)
+        ruta_label = gr.Textbox(label="Ruta completa", value=_CUR_VP_DIR, interactive=False)
 
     # ────────────────────────────────────────────────────────
     # ASSETS JUECES INDEPENDIENTES
     # ────────────────────────────────────────────────────────
-    with nui.Tab("📂 Assets de Plantilla (Jueces independientes)"):
-        nui.Markdown("### 👨‍⚖️ Jueces — Imagen + Audio(s) por separado")
-        nui.Markdown(
+    with gr.Tab("📂 Assets de Plantilla (Jueces independientes)"):
+        gr.Markdown("### 👨‍⚖️ Jueces — Imagen + Audio(s) por separado")
+        gr.Markdown(
             "⚠️ **Al subir audios de jueces, la transcripción previa se borra** "
             "(se re-transcribirá automáticamente al ejecutar Etapa 2/4 "
             "o usando el botón de abajo)."
         )
-        with nui.Row():
-            with nui.Column(scale=1):
-                nui.Markdown("**Juez 1**")
-                j1_img = nui.File(label="Imagen", file_types=[".png",".jpg",".jpeg"])
-                j1_aud = nui.File(label="Audio(s)", file_count="multiple",
+        with gr.Row():
+            with gr.Column(scale=1):
+                gr.Markdown("**Juez 1**")
+                j1_img = gr.File(label="Imagen", file_types=[".png",".jpg",".jpeg"])
+                j1_aud = gr.File(label="Audio(s)", file_count="multiple",
                                  file_types=[".wav",".mp3",".m4a"])
-            with nui.Column(scale=1):
-                nui.Markdown("**Juez 2**")
-                j2_img = nui.File(label="Imagen", file_types=[".png",".jpg",".jpeg"])
-                j2_aud = nui.File(label="Audio(s)", file_count="multiple",
+            with gr.Column(scale=1):
+                gr.Markdown("**Juez 2**")
+                j2_img = gr.File(label="Imagen", file_types=[".png",".jpg",".jpeg"])
+                j2_aud = gr.File(label="Audio(s)", file_count="multiple",
                                  file_types=[".wav",".mp3",".m4a"])
-            with nui.Column(scale=1):
-                nui.Markdown("**Juez 3**")
-                j3_img = nui.File(label="Imagen", file_types=[".png",".jpg",".jpeg"])
-                j3_aud = nui.File(label="Audio(s)", file_count="multiple",
+            with gr.Column(scale=1):
+                gr.Markdown("**Juez 3**")
+                j3_img = gr.File(label="Imagen", file_types=[".png",".jpg",".jpeg"])
+                j3_aud = gr.File(label="Audio(s)", file_count="multiple",
                                  file_types=[".wav",".mp3",".m4a"])
-            with nui.Column(scale=1):
-                nui.Markdown("**Juez 4**")
-                j4_img = nui.File(label="Imagen", file_types=[".png",".jpg",".jpeg"])
-                j4_aud = nui.File(label="Audio(s)", file_count="multiple",
+            with gr.Column(scale=1):
+                gr.Markdown("**Juez 4**")
+                j4_img = gr.File(label="Imagen", file_types=[".png",".jpg",".jpeg"])
+                j4_aud = gr.File(label="Audio(s)", file_count="multiple",
                                  file_types=[".wav",".mp3",".m4a"])
-        nui.Markdown("---")
-        with nui.Row():
-            esc_cercano  = nui.File(label="plano_cercano.png",
+        gr.Markdown("---")
+        with gr.Row():
+            esc_cercano  = gr.File(label="plano_cercano.png",
                                    file_types=[".png",".jpg"])
-            escs_lejanos = nui.File(label="planos_lejanos 1..3",
+            escs_lejanos = gr.File(label="planos_lejanos 1..3",
                                    file_count="multiple", file_types=[".png",".jpg"])
-            esc_closeup = nui.File(label="plano_closeup.png (referencia de D con H3)",
+            esc_closeup = gr.File(label="plano_closeup.png (referencia de D con H3)",
                                   file_types=[".png",".jpg"])
-        with nui.Row():
-            reac1 = nui.File(label="Reacciones 1ª mitad", file_count="multiple",
+        with gr.Row():
+            reac1 = gr.File(label="Reacciones 1ª mitad", file_count="multiple",
                             file_types=[".mp4"])
-            reac2 = nui.File(label="Reacciones 2ª mitad", file_count="multiple",
+            reac2 = gr.File(label="Reacciones 2ª mitad", file_count="multiple",
                             file_types=[".mp4"])
-        with nui.Accordion("🎤 Reacciones La Voz por juez (solo plantillas La Voz)", open=False):
-            nui.Markdown("Sube clips separados por juez y estado. Cada juez necesita al menos un clip «Girando».")
+        with gr.Accordion("🎤 Reacciones La Voz por juez (solo plantillas La Voz)", open=False):
+            gr.Markdown("Sube clips separados por juez y estado. Cada juez necesita al menos un clip «Girando».")
             lv_uploads = []
             for j in range(1, 5):
-                with nui.Row():
-                    nui.Markdown(f"**Juez {j}**")
+                with gr.Row():
+                    gr.Markdown(f"**Juez {j}**")
                     lv_uploads.extend([
-                        nui.File(label="Antes de girarse", file_count="multiple", file_types=[".mp4"], key=f"lv{j}a"),
-                        nui.File(label="Girándose (obligatorio)", file_count="multiple", file_types=[".mp4"], key=f"lv{j}g"),
-                        nui.File(label="Ya girado", file_count="multiple", file_types=[".mp4"], key=f"lv{j}d"),
+                        gr.File(label="Antes de girarse", file_count="multiple", file_types=[".mp4"], key=f"lv{j}a"),
+                        gr.File(label="Girándose (obligatorio)", file_count="multiple", file_types=[".mp4"], key=f"lv{j}g"),
+                        gr.File(label="Ya girado", file_count="multiple", file_types=[".mp4"], key=f"lv{j}d"),
                     ])
-        with nui.Row():
-            btn_assets = nui.Button("💾 Guardar TODOS los assets", variant="secondary")
-            btn_transcribe_judges = nui.Button("🗣️ Transcribir audios de jueces ahora",
+        with gr.Row():
+            btn_assets = gr.Button("💾 Guardar TODOS los assets", variant="secondary")
+            btn_transcribe_judges = gr.Button("🗣️ Transcribir audios de jueces ahora",
                                               variant="secondary")
-        assets_status    = nui.Textbox(label="Estado assets/transcripción",
+        assets_status    = gr.Textbox(label="Estado assets/transcripción",
                                       interactive=False, lines=8)
 
     # ────────────────────────────────────────────────────────
     # ETAPA 1 — IMÁGENES (sin cambios)
     # ────────────────────────────────────────────────────────
-    with nui.Tab("🖼️ ETAPA 1 — Imágenes A→G (Granular + Upload)"):
-        nui.Markdown("### 🖼️ Imágenes generadas — toca una para seleccionarla y regenerarla")
-        e1_live_gallery = nui.Gallery(label="Galería Etapa 1", columns=6, height=260, allow_preview=True)
-        with nui.Row():
-            e1_sel_key = nui.Radio(label="Imagen seleccionada", choices=["A","B","C","D","E","F","G"], value="A", scale=3)
-            btn_e1_regen = nui.Button("🔁 Regenerar seleccionada", variant="primary", scale=1)
-        e1_regen_status = nui.Textbox(label="Estado regeneración", interactive=False)
-        with nui.Accordion("✏️ Prompt de A (opcional — 2ª opción al método automático)", open=False):
-            nui.Markdown("Con H3-Image, A es la imagen maestra (plano cercano + cuerpo completo) y B no se genera. Si activas la casilla, A usa TU texto tal cual.")
-            e1_a_on  = nui.Checkbox(label="Usar mi prompt de A", value=False)
-            e1_a_txt = nui.Textbox(label="Prompt de A (editable)", lines=6)
-            with nui.Row():
-                btn_e1_a_load = nui.Button("📥 Cargar prompt automático actual", variant="secondary")
-                e1_a_msg = nui.Markdown("")
-        nui.Markdown("### ⚙️ Parámetros")
-        with nui.Row():
-            img_engine_rd = nui.Radio(label="🖼️ Motor de imagen", choices=list(IMG_ENGINE_LABELS.values()),
+    with gr.Tab("🖼️ ETAPA 1 — Imágenes A→G (Granular + Upload)"):
+        gr.Markdown("### 🖼️ Imágenes generadas — toca una para seleccionarla y regenerarla")
+        e1_live_gallery = gr.Gallery(label="Galería Etapa 1", columns=6, height=260, allow_preview=True)
+        with gr.Row():
+            e1_sel_key = gr.Radio(label="Imagen seleccionada", choices=["A","B","C","D","E","F","G"], value="A", scale=3)
+            btn_e1_regen = gr.Button("🔁 Regenerar seleccionada", variant="primary", scale=1)
+        e1_regen_status = gr.Textbox(label="Estado regeneración", interactive=False)
+        with gr.Accordion("✏️ Prompt de A (opcional — 2ª opción al método automático)", open=False):
+            gr.Markdown("Con H3-Image, A es la imagen maestra (plano cercano + cuerpo completo) y B no se genera. Si activas la casilla, A usa TU texto tal cual.")
+            e1_a_on  = gr.Checkbox(label="Usar mi prompt de A", value=False)
+            e1_a_txt = gr.Textbox(label="Prompt de A (editable)", lines=6)
+            with gr.Row():
+                btn_e1_a_load = gr.Button("📥 Cargar prompt automático actual", variant="secondary")
+                e1_a_msg = gr.Markdown("")
+        gr.Markdown("### ⚙️ Parámetros")
+        with gr.Row():
+            img_engine_rd = gr.Radio(label="🖼️ Motor de imagen", choices=list(IMG_ENGINE_LABELS.values()),
                                      value=IMG_ENGINE_LABELS[globals().get("IMG_ENGINE", "h3")])
-            img_res_rd = nui.Radio(label="📐 Resolución (H3-Image)", choices=["2K", "4K"], value=globals().get("IMG_RES", "2K"))
-            img_speed_rd = nui.Radio(label="⚡ Velocidad (H3-Image)", choices=["Turbo 2 pasos", "Balanced 4 pasos", "Quality 6 pasos"],
+            img_res_rd = gr.Radio(label="📐 Resolución (H3-Image)", choices=["2K", "4K"], value=globals().get("IMG_RES", "2K"))
+            img_speed_rd = gr.Radio(label="⚡ Velocidad (H3-Image)", choices=["Turbo 2 pasos", "Balanced 4 pasos", "Quality 6 pasos"],
                                     value={2: "Turbo 2 pasos", 4: "Balanced 4 pasos", 6: "Quality 6 pasos"}[globals().get("IMG_SPEED", 2)])
-        img_engine_msg = nui.Markdown("")
+        img_engine_msg = gr.Markdown("")
         img_engine_rd.change(img_engine_set, [img_engine_rd], [img_engine_msg])
         img_res_rd.change(img_res_set, [img_res_rd], [img_engine_msg])
         img_speed_rd.change(img_speed_set, [img_speed_rd], [img_engine_msg])
-        with nui.Row():
-            edad     = nui.Number(label="Edad", value=28, precision=0)
-            vestuario = nui.Textbox(label="Vestuario", value="vestido elegante de gala")
-            planos   = nui.Radio(label="Planos lejanos", choices=[1,2,3], value=2)
-        with nui.Row():
-            dq = nui.Dropdown(label="Diffusion quant",
+        with gr.Row():
+            edad     = gr.Number(label="Edad", value=28, precision=0)
+            vestuario = gr.Textbox(label="Vestuario", value="vestido elegante de gala")
+            planos   = gr.Radio(label="Planos lejanos", choices=[1,2,3], value=2)
+        with gr.Row():
+            dq = gr.Dropdown(label="Diffusion quant",
                              choices=list(QWEN_IMAGE_DIFFUSION_QUANTS.keys()),
                              value=list(QWEN_IMAGE_DIFFUSION_QUANTS.keys())[3],
                              allow_custom_value=True)
-            eq = nui.Dropdown(label="Encoder quant",
+            eq = gr.Dropdown(label="Encoder quant",
                              choices=list(QWEN_VL_ENCODERS.keys()),
                              value=list(QWEN_VL_ENCODERS.keys())[0],
                              allow_custom_value=True)
-            mq = nui.Dropdown(label="mmproj quant",
+            mq = gr.Dropdown(label="mmproj quant",
                              choices=list(QWEN_VL_MMPROJ.keys()),
                              value=list(QWEN_VL_MMPROJ.keys())[0],
                              allow_custom_value=True)
-        with nui.Row():
-            stA   = nui.Slider(5,40,value=18,step=1,label="Steps A")
-            stE   = nui.Slider(5,40,value=18,step=1,label="Steps edit")
-            cfg_v = nui.Slider(1.0,10.0,value=6.0,step=0.5,label="CFG")
-            seed_v = nui.Number(label="Seed (-1=random)", value=-1, precision=0)
-        nui.Markdown("---")
-        nui.Markdown("### 🔑 PASO A — Imagen Base")
-        with nui.Row():
-            upload_A = nui.File(label="📤 Subir A", file_types=[".png",".jpg",".jpeg"])
-            btn_A    = nui.Button("▶️ Generar/Subir A", variant="primary")
-            btn_cont_A = nui.Button("⏩ Continuar desde A", variant="secondary")
-        status_A  = nui.Textbox(label="Estado A", interactive=False)
-        preview_A = nui.Image(label="Preview A", height=200)
+        with gr.Row():
+            stA   = gr.Slider(5,40,value=18,step=1,label="Steps A")
+            stE   = gr.Slider(5,40,value=18,step=1,label="Steps edit")
+            cfg_v = gr.Slider(1.0,10.0,value=6.0,step=0.5,label="CFG")
+            seed_v = gr.Number(label="Seed (-1=random)", value=-1, precision=0)
+        gr.Markdown("---")
+        gr.Markdown("### 🔑 PASO A — Imagen Base")
+        with gr.Row():
+            upload_A = gr.File(label="📤 Subir A", file_types=[".png",".jpg",".jpeg"])
+            btn_A    = gr.Button("▶️ Generar/Subir A", variant="primary")
+            btn_cont_A = gr.Button("⏩ Continuar desde A", variant="secondary")
+        status_A  = gr.Textbox(label="Estado A", interactive=False)
+        preview_A = gr.Image(label="Preview A", height=200)
 
-        nui.Markdown("### 🔑 PASO B — Cuerpo Completo")
-        with nui.Row():
-            upload_B = nui.File(label="📤 Subir B", file_types=[".png",".jpg",".jpeg"])
-            btn_B    = nui.Button("▶️ Generar/Subir B", variant="primary")
-            btn_cont_B = nui.Button("⏩ Continuar desde B", variant="secondary")
-        status_B  = nui.Textbox(label="Estado B", interactive=False)
-        preview_B = nui.Image(label="Preview B", height=200)
+        gr.Markdown("### 🔑 PASO B — Cuerpo Completo")
+        with gr.Row():
+            upload_B = gr.File(label="📤 Subir B", file_types=[".png",".jpg",".jpeg"])
+            btn_B    = gr.Button("▶️ Generar/Subir B", variant="primary")
+            btn_cont_B = gr.Button("⏩ Continuar desde B", variant="secondary")
+        status_B  = gr.Textbox(label="Estado B", interactive=False)
+        preview_B = gr.Image(label="Preview B", height=200)
 
-        nui.Markdown("### PASO C — Plano Cercano en Escenario")
-        with nui.Row():
-            upload_C = nui.File(label="📤 Subir C", file_types=[".png",".jpg",".jpeg"])
-            btn_C    = nui.Button("▶️ Generar/Subir C", variant="primary")
-            btn_cont_C = nui.Button("⏩ Continuar desde C", variant="secondary")
-        status_C  = nui.Textbox(label="Estado C", interactive=False)
-        preview_C = nui.Image(label="Preview C", height=200)
+        gr.Markdown("### PASO C — Plano Cercano en Escenario")
+        with gr.Row():
+            upload_C = gr.File(label="📤 Subir C", file_types=[".png",".jpg",".jpeg"])
+            btn_C    = gr.Button("▶️ Generar/Subir C", variant="primary")
+            btn_cont_C = gr.Button("⏩ Continuar desde C", variant="secondary")
+        status_C  = gr.Textbox(label="Estado C", interactive=False)
+        preview_C = gr.Image(label="Preview C", height=200)
 
-        nui.Markdown("### PASO D — Close-up")
-        with nui.Row():
-            upload_D = nui.File(label="📤 Subir D", file_types=[".png",".jpg",".jpeg"])
-            btn_D    = nui.Button("▶️ Generar/Subir D", variant="primary")
-            btn_cont_D = nui.Button("⏩ Continuar desde D", variant="secondary")
-        status_D  = nui.Textbox(label="Estado D", interactive=False)
-        preview_D = nui.Image(label="Preview D", height=200)
+        gr.Markdown("### PASO D — Close-up")
+        with gr.Row():
+            upload_D = gr.File(label="📤 Subir D", file_types=[".png",".jpg",".jpeg"])
+            btn_D    = gr.Button("▶️ Generar/Subir D", variant="primary")
+            btn_cont_D = gr.Button("⏩ Continuar desde D", variant="secondary")
+        status_D  = gr.Textbox(label="Estado D", interactive=False)
+        preview_D = gr.Image(label="Preview D", height=200)
 
-        nui.Markdown("### PASOS E/F/G — Planos Lejanos")
-        with nui.Row():
-            upload_E = nui.File(label="📤 Subir E", file_types=[".png",".jpg",".jpeg"])
-            btn_E    = nui.Button("▶️ E", variant="primary")
-        with nui.Row():
-            upload_F = nui.File(label="📤 Subir F", file_types=[".png",".jpg",".jpeg"])
-            btn_F    = nui.Button("▶️ F", variant="primary")
-        with nui.Row():
-            upload_G = nui.File(label="📤 Subir G", file_types=[".png",".jpg",".jpeg"])
-            btn_G    = nui.Button("▶️ G", variant="primary")
-            btn_cont_E = nui.Button("⏩ Continuar desde E", variant="secondary")
-        status_EFG = nui.Textbox(label="Estado E/F/G", interactive=False)
+        gr.Markdown("### PASOS E/F/G — Planos Lejanos")
+        with gr.Row():
+            upload_E = gr.File(label="📤 Subir E", file_types=[".png",".jpg",".jpeg"])
+            btn_E    = gr.Button("▶️ E", variant="primary")
+        with gr.Row():
+            upload_F = gr.File(label="📤 Subir F", file_types=[".png",".jpg",".jpeg"])
+            btn_F    = gr.Button("▶️ F", variant="primary")
+        with gr.Row():
+            upload_G = gr.File(label="📤 Subir G", file_types=[".png",".jpg",".jpeg"])
+            btn_G    = gr.Button("▶️ G", variant="primary")
+            btn_cont_E = gr.Button("⏩ Continuar desde E", variant="secondary")
+        status_EFG = gr.Textbox(label="Estado E/F/G", interactive=False)
 
-        nui.Markdown("---")
-        nui.Markdown("### 🚀 MODO RÁPIDO: Ejecutar Etapa 1 Completa")
-        btn_e1_todo = nui.Button("▶️ EJECUTAR ETAPA 1 COMPLETA", variant="primary", size="lg")
-        e1_status   = nui.Textbox(label="Estado Etapa 1", interactive=False)
-        e1_gallery  = nui.Gallery(label="Galería A..G", columns=4, height=280)
+        gr.Markdown("---")
+        gr.Markdown("### 🚀 MODO RÁPIDO: Ejecutar Etapa 1 Completa")
+        btn_e1_todo = gr.Button("▶️ EJECUTAR ETAPA 1 COMPLETA", variant="primary", size="lg")
+        e1_status   = gr.Textbox(label="Estado Etapa 1", interactive=False)
+        e1_gallery  = gr.Gallery(label="Galería A..G", columns=4, height=280)
 
     # ────────────────────────────────────────────────────────
     # LTX-2.5
     # ────────────────────────────────────────────────────────
-    with nui.Tab("⬇️ Modelos LTX (Wan2GP)"):
-        ltx_engine_rd = nui.Radio(label="🎞️ Motor LTX a usar", choices=list(LTX_ENGINE_LABELS.values()),
+    with gr.Tab("⬇️ Modelos LTX (Wan2GP)"):
+        ltx_engine_rd = gr.Radio(label="🎞️ Motor LTX a usar", choices=list(LTX_ENGINE_LABELS.values()),
                                  value=LTX_ENGINE_LABELS[globals().get("LTX_ENGINE", "2.5")])
-        ltx_engine_msg = nui.Markdown("")
+        ltx_engine_msg = gr.Markdown("")
         ltx_engine_rd.change(ltx_engine_set, [ltx_engine_rd], [ltx_engine_msg])
-        ltx_preset_dd = nui.Dropdown(
+        ltx_preset_dd = gr.Dropdown(
             label="Preset", choices=list(LTX23_PRESETS.keys()),
             value=DEFAULT_LTX23_PRESET)
         for k, v in LTX23_PRESETS.items():
-            nui.Markdown(f"- **{k}**: {v['desc']}")
-        btn_ltx_dl = nui.Button("⬇️ Descargar e inicializar LTX", variant="secondary")
-        ltx_status = nui.Textbox(label="Estado LTX", interactive=False, lines=7)
-        with nui.Row():
-            btn_ltx_check = nui.Button("🧪 Probar entorno LTX (diagnóstico lipsync)", variant="secondary")
-        ltx_check_status = nui.Textbox(label="Diagnóstico entorno LTX", interactive=False, lines=4)
+            gr.Markdown(f"- **{k}**: {v['desc']}")
+        btn_ltx_dl = gr.Button("⬇️ Descargar e inicializar LTX", variant="secondary")
+        ltx_status = gr.Textbox(label="Estado LTX", interactive=False, lines=7)
+        with gr.Row():
+            btn_ltx_check = gr.Button("🧪 Probar entorno LTX (diagnóstico lipsync)", variant="secondary")
+        ltx_check_status = gr.Textbox(label="Diagnóstico entorno LTX", interactive=False, lines=4)
 
     # ════════════════════════════════════════════════════════
     # 🎙️ VOZ DEL CONCURSANTE — SECCIÓN CENTRAL (encima de E2 y E4)
     # Esta sección configura la voz que se usará en todo el guion.
     # ════════════════════════════════════════════════════════
-    with nui.Tab("🎙️ VOZ DEL CONCURSANTE — Configuración (requerida para Etapas 2 y 4)"):
-        nui.HTML('''<div style="background:linear-gradient(135deg,#1a1a2e,#16213e);
+    with gr.Tab("🎙️ VOZ DEL CONCURSANTE — Configuración (requerida para Etapas 2 y 4)"):
+        gr.HTML('''<div style="background:linear-gradient(135deg,#1a1a2e,#16213e);
                    border:2px solid #6a11cb;border-radius:12px;padding:14px;margin-bottom:10px;">
             <p style="color:#b0b8ff;margin:0;font-size:0.95em;">
             ✨ <b>Pipeline de voz consistente:</b> Cualquier voz que configures aquí
@@ -2097,117 +2099,117 @@ with nui.Blocks(css=AIQUEST_CSS, theme=nui.themes.Soft(),
             (tanto Etapa 2 como Etapa 4), garantizando consistencia total.
             </p></div>''')
 
-        voice_state_box = nui.Textbox(
+        voice_state_box = gr.Textbox(
             label="📊 Estado actual de la voz",
             value=ui_show_voice_state(),
             interactive=False, lines=5
         )
-        btn_show_voice_state = nui.Button("🔄 Actualizar estado de voz", variant="secondary")
+        btn_show_voice_state = gr.Button("🔄 Actualizar estado de voz", variant="secondary")
 
         # ── OPCIÓN A: Subir audio del concursante ────────────
-        with nui.Tab("🎤 Opción A — Subir mi audio (clonación directa)"):
-            nui.Markdown(
+        with gr.Tab("🎤 Opción A — Subir mi audio (clonación directa)"):
+            gr.Markdown(
                 "Sube un audio claro de **mínimo 3 segundos**. "
                 "Se transcribirá automáticamente para mejorar la calidad de clonación."
             )
-            with nui.Row():
-                contestant_audio_upload = nui.File(
+            with gr.Row():
+                contestant_audio_upload = gr.File(
                     label="🎵 Audio del concursante",
                     file_types=[".wav",".mp3",".m4a",".flac",".ogg"],
                     scale=3
                 )
-                btn_process_contestant = nui.Button(
+                btn_process_contestant = gr.Button(
                     "⚙️ Procesar y transcribir", variant="primary", scale=1
                 )
-            contestant_upload_status = nui.Textbox(
+            contestant_upload_status = gr.Textbox(
                 label="Estado del procesamiento",
                 interactive=False, lines=5
             )
-            with nui.Row():
-                contestant_transcription_box = nui.Textbox(
+            with gr.Row():
+                contestant_transcription_box = gr.Textbox(
                     label="📝 Transcripción detectada (editable)",
                     placeholder="Aquí aparecerá la transcripción automática...",
                     lines=3, interactive=True, scale=4
                 )
-                contestant_lang_box = nui.Textbox(
+                contestant_lang_box = gr.Textbox(
                     label="Idioma", interactive=False, scale=1
                 )
-            nui.Markdown("#### 🔊 Preview de clonación — valida antes de comprometerte")
-            preview_text_clone = nui.Textbox(
+            gr.Markdown("#### 🔊 Preview de clonación — valida antes de comprometerte")
+            preview_text_clone = gr.Textbox(
                 label="Texto para el preview",
                 value=PREVIEW_TEXT_ES,
                 lines=2, interactive=True
             )
-            with nui.Row():
-                btn_gen_clone_preview = nui.Button(
+            with gr.Row():
+                btn_gen_clone_preview = gr.Button(
                     "▶️ Generar preview clonado", variant="primary"
                 )
-                btn_validate_clone = nui.Button(
+                btn_validate_clone = gr.Button(
                     "✅ Validar esta voz para el guion", variant="primary"
                 )
-            clone_preview_status = nui.Textbox(
+            clone_preview_status = gr.Textbox(
                 label="Estado del preview", interactive=False, lines=3
             )
-            clone_preview_audio = nui.Audio(
+            clone_preview_audio = gr.Audio(
                 label="🔊 Preview clonado (escucha antes de validar)",
                 type="filepath"
             )
 
         # ── OPCIÓN B: Diseñar voz con descripción ─────────────
-        with nui.Tab("🎨 Opción B — Diseñar voz (VoiceDesign → Referencia)"):
-            nui.Markdown(
+        with gr.Tab("🎨 Opción B — Diseñar voz (VoiceDesign → Referencia)"):
+            gr.Markdown(
                 "Describe la voz que quieres. "
                 "Se generará una **muestra de audio**. "
                 "Si te gusta, la adoptamos como referencia y el guion completo "
                 "usará **clonación** de esa voz para consistencia máxima."
             )
-            nui.Markdown("**Ejemplos de descripción:**")
-            nui.Markdown(
+            gr.Markdown("**Ejemplos de descripción:**")
+            gr.Markdown(
                 "- `A young female, cheerful, singing naturally, Spanish speaking`\n"
                 "- `A teenage girl, shy but expressive, soft and emotional, Spanish`\n"
                 "- `A mature woman, warm and determined, clear pronunciation, Spanish`\n"
                 "- `A young male, confident, energetic, moderate pitch, Spanish`"
             )
-            design_instruct_box = nui.Textbox(
+            design_instruct_box = gr.Textbox(
                 label="✏️ Descripción de la voz (en inglés para mejores resultados)",
                 placeholder="A young female, cheerful, speaking clearly with natural warmth, Spanish speaking",
                 lines=3, interactive=True
             )
-            preview_text_design = nui.Textbox(
+            preview_text_design = gr.Textbox(
                 label="Texto para el preview",
                 value=PREVIEW_TEXT_ES,
                 lines=2, interactive=True
             )
-            with nui.Row():
-                btn_gen_design_preview = nui.Button(
+            with gr.Row():
+                btn_gen_design_preview = gr.Button(
                     "▶️ Generar preview VoiceDesign", variant="primary"
                 )
-                btn_adopt_design = nui.Button(
+                btn_adopt_design = gr.Button(
                     "✅ Usar esta voz como referencia y validar",
                     variant="primary"
                 )
-            design_preview_status = nui.Textbox(
+            design_preview_status = gr.Textbox(
                 label="Estado del diseño", interactive=False, lines=4
             )
-            design_preview_audio = nui.Audio(
+            design_preview_audio = gr.Audio(
                 label="🔊 Preview de voz diseñada (escucha y compara)",
                 type="filepath"
             )
-            nui.Markdown(
+            gr.Markdown(
                 "ℹ️ Al pulsar **'Usar esta voz como referencia'**, "
                 "el audio del preview se convierte en la referencia de clonación. "
                 "A partir de ese momento, el guion completo clona esa voz."
             )
 
         # ── Estado final de validación ────────────────────────
-        nui.Markdown("---")
-        with nui.Row():
-            btn_validate_final = nui.Button(
+        gr.Markdown("---")
+        with gr.Row():
+            btn_validate_final = gr.Button(
                 "✅ CONFIRMAR voz como lista para el guion",
                 variant="primary", size="lg"
             )
-            btn_voice_state_refresh = nui.Button("🔄 Refrescar estado", variant="secondary")
-        voice_validation_final_box = nui.Textbox(
+            btn_voice_state_refresh = gr.Button("🔄 Refrescar estado", variant="secondary")
+        voice_validation_final_box = gr.Textbox(
             label="✅ Estado de validación final",
             interactive=False, lines=4
         )
@@ -2215,186 +2217,186 @@ with nui.Blocks(css=AIQUEST_CSS, theme=nui.themes.Soft(),
     # ════════════════════════════════════════════════════════
     # ETAPA 3 — CANCIÓN
     # ════════════════════════════════════════════════════════
-    with nui.Tab("🎵 ETAPA 3 — Canción con Lipsync"):
-        with nui.Row():
-            song_file  = nui.File(label="Audio canción",
+    with gr.Tab("🎵 ETAPA 3 — Canción con Lipsync"):
+        with gr.Row():
+            song_file  = gr.File(label="Audio canción",
                                  file_types=[".wav",".mp3",".m4a",".flac"])
-            intro_seconds = nui.Number(label="Segundos iniciales de reacciones (La Voz)", value=30, minimum=0, maximum=120, precision=1)
-            btn_song   = nui.Button("💾 Guardar canción")
-            song_status = nui.Textbox(label="Estado canción", interactive=False)
+            intro_seconds = gr.Number(label="Segundos iniciales de reacciones (La Voz)", value=30, minimum=0, maximum=120, precision=1)
+            btn_song   = gr.Button("💾 Guardar canción")
+            song_status = gr.Textbox(label="Estado canción", interactive=False)
 
-        nui.Markdown("### 🎬 PASO 3.1 — Clips 5s (validación individual)")
-        with nui.Row():
-            far_res_dd    = nui.Dropdown(label="📐 Resolución clips lejanos", choices=LTX_RES_CHOICES, value=LTX_UI_CFG["far_res"])
-            far_aspect_dd = nui.Dropdown(label="📏 Aspect ratio (lejanos)", choices=LTX_ASPECT_CHOICES, value=LTX_UI_CFG["far_aspect"],
+        gr.Markdown("### 🎬 PASO 3.1 — Clips 5s (validación individual)")
+        with gr.Row():
+            far_res_dd    = gr.Dropdown(label="📐 Resolución clips lejanos", choices=LTX_RES_CHOICES, value=LTX_UI_CFG["far_res"])
+            far_aspect_dd = gr.Dropdown(label="📏 Aspect ratio (lejanos)", choices=LTX_ASPECT_CHOICES, value=LTX_UI_CFG["far_aspect"],
                                         info="Auto sigue la imagen de referencia. Solo aplica si eliges 720p/540p/480p.")
-            far_dur_dd    = nui.Dropdown(label="⏱️ Duración del fragmento", choices=["2s", "3s", "5s"], value=f"{int(LTX_UI_CFG['far_dur'])}s",
+            far_dur_dd    = gr.Dropdown(label="⏱️ Duración del fragmento", choices=["2s", "3s", "5s"], value=f"{int(LTX_UI_CFG['far_dur'])}s",
                                         info="También define el largo de los planos lejanos al construir el timeline.")
-        with nui.Row():
-            seed_5s       = nui.Number(label="Seed", value=-1, precision=0)
-            btn_gen5s_E   = nui.Button("▶️ Clip E", variant="primary")
-            btn_gen5s_F   = nui.Button("▶️ Clip F", variant="primary")
-            btn_gen5s_G   = nui.Button("▶️ Clip G", variant="primary")
-            btn_gen5s_all = nui.Button("🚀 Todos los clips 5s", variant="secondary")
-        with nui.Row():
-            btn_gen5s_Ex = nui.Button("➕ Clip E+ (otro de E)", variant="secondary")
-            btn_gen5s_Fx = nui.Button("➕ Clip F+ (otro de F)", variant="secondary")
-            btn_gen5s_Gx = nui.Button("➕ Clip G+ (otro de G)", variant="secondary")
-        clips5s_status  = nui.Textbox(label="Estado clips 5s", interactive=False)
-        clips5s_gallery = nui.Gallery(label="Clips 5s generados", columns=3, height=200)
+        with gr.Row():
+            seed_5s       = gr.Number(label="Seed", value=-1, precision=0)
+            btn_gen5s_E   = gr.Button("▶️ Clip E", variant="primary")
+            btn_gen5s_F   = gr.Button("▶️ Clip F", variant="primary")
+            btn_gen5s_G   = gr.Button("▶️ Clip G", variant="primary")
+            btn_gen5s_all = gr.Button("🚀 Todos los clips 5s", variant="secondary")
+        with gr.Row():
+            btn_gen5s_Ex = gr.Button("➕ Clip E+ (otro de E)", variant="secondary")
+            btn_gen5s_Fx = gr.Button("➕ Clip F+ (otro de F)", variant="secondary")
+            btn_gen5s_Gx = gr.Button("➕ Clip G+ (otro de G)", variant="secondary")
+        clips5s_status  = gr.Textbox(label="Estado clips 5s", interactive=False)
+        clips5s_gallery = gr.Gallery(label="Clips 5s generados", columns=3, height=200)
 
-        with nui.Accordion("🔄 Regenerar clip 5s específico", open=False):
-            with nui.Row():
-                clip_path_in  = nui.Textbox(label="Ruta del clip")
-                seed_regen5s  = nui.Number(label="Seed", value=-1, precision=0)
-                btn_regen5s   = nui.Button("🔄 Regenerar")
-            regen5s_status = nui.Textbox(label="Estado", interactive=False)
+        with gr.Accordion("🔄 Regenerar clip 5s específico", open=False):
+            with gr.Row():
+                clip_path_in  = gr.Textbox(label="Ruta del clip")
+                seed_regen5s  = gr.Number(label="Seed", value=-1, precision=0)
+                btn_regen5s   = gr.Button("🔄 Regenerar")
+            regen5s_status = gr.Textbox(label="Estado", interactive=False)
 
-        with nui.Accordion("🎞️ Clips 5s lejanos — ver, regenerar y subir los tuyos", open=False):
-            nui.Markdown("Cada clip muestra su video, **🔄 Regenerar (LTX)** (con la seed de arriba; si LTX falla "
+        with gr.Accordion("🎞️ Clips 5s lejanos — ver, regenerar y subir los tuyos", open=False):
+            gr.Markdown("Cada clip muestra su video, **🔄 Regenerar (LTX)** (con la seed de arriba; si LTX falla "
                         "se conserva el anterior) y **📤 Usar mi clip** para reemplazarlo por un video de tu PC "
                         "(se convierte a 1152x704, 24 fps, sin audio, 5 s). El resto del pipeline no cambia.")
-            tick_5s = nui.State(0)
-            btn_list5s = nui.Button("🔄 Actualizar lista de clips 5s", size="sm", variant="secondary")
-            clips5s_st2 = nui.Textbox(label="Estado (clips 5s)", interactive=False, lines=2)
+            tick_5s = gr.State(0)
+            btn_list5s = gr.Button("🔄 Actualizar lista de clips 5s", size="sm", variant="secondary")
+            clips5s_st2 = gr.Textbox(label="Estado (clips 5s)", interactive=False, lines=2)
             _make_clips5s_panel(tick_5s, clips5s_st2, personaje, seed_5s)
-            nui.Markdown("**➕ Añadir un clip nuevo desde mi PC** (como extra para la distribución):")
-            with nui.Row():
-                add5s_key  = nui.Radio(label="Imagen/plano", choices=["E", "F", "G"], value="E")
-                add5s_file = nui.File(label="Video del PC",
+            gr.Markdown("**➕ Añadir un clip nuevo desde mi PC** (como extra para la distribución):")
+            with gr.Row():
+                add5s_key  = gr.Radio(label="Imagen/plano", choices=["E", "F", "G"], value="E")
+                add5s_file = gr.File(label="Video del PC",
                                      file_types=[".mp4", ".mov", ".webm", ".mkv", ".avi"],
                                      type="filepath")
-                btn_add5s  = nui.Button("📤 Añadir clip", variant="secondary")
+                btn_add5s  = gr.Button("📤 Añadir clip", variant="secondary")
 
         build_reacciones_gen_ui(tpl_dd)   # celda 44: reacciones de jueces generadas (GT / La Voz)
 
-        nui.Markdown("### 📊 PASO 3.2 — Timeline")
-        btn_tl     = nui.Button("📊 Construir timeline", variant="secondary")
-        tl_status  = nui.Textbox(label="Estado timeline", interactive=False)
-        tl_html    = nui.HTML(
+        gr.Markdown("### 📊 PASO 3.2 — Timeline")
+        btn_tl     = gr.Button("📊 Construir timeline", variant="secondary")
+        tl_status  = gr.Textbox(label="Estado timeline", interactive=False)
+        tl_html    = gr.HTML(
             value="<div style='background:#1a1a1a;border:1px solid #444;"
                   "border-radius:8px;padding:8px;min-height:50px;"
                   "color:#aaa;font-family:monospace;'>Timeline aparecerá aquí.</div>"
         )
 
-        nui.Markdown("### 🧩 Timeline por fragmentos (regenerar lipsync clip a clip)")
-        nui.Markdown("Cada clip lipsync muestra su video y un botón **🔄 Regenerar lipsync (LTX)** que rehace "
+        gr.Markdown("### 🧩 Timeline por fragmentos (regenerar lipsync clip a clip)")
+        gr.Markdown("Cada clip lipsync muestra su video y un botón **🔄 Regenerar lipsync (LTX)** que rehace "
                     "solo ese tramo con seed nueva (si LTX falla se conserva el anterior). "
                     "Al pulsar «Renderizar Etapa 3», los lipsync ya hechos se reutilizan.")
-        tick_e3 = nui.State(0)
-        btn_tl_frag = nui.Button("🔄 Actualizar fragmentos", size="sm", variant="secondary")
-        regen_tl_st_e3 = nui.Textbox(label="Estado de regeneración (canción)", interactive=False, lines=2)
+        tick_e3 = gr.State(0)
+        btn_tl_frag = gr.Button("🔄 Actualizar fragmentos", size="sm", variant="secondary")
+        regen_tl_st_e3 = gr.Textbox(label="Estado de regeneración (canción)", interactive=False, lines=2)
         _make_song_timeline(tick_e3, regen_tl_st_e3, tpl_dd, personaje)
 
-        nui.Markdown("### 🎤 Resolución de los clips lipsync de la canción")
-        with nui.Row():
-            song_res_dd    = nui.Dropdown(label="📐 Resolución lipsync canción", choices=LTX_RES_CHOICES, value=LTX_UI_CFG["song_res"])
-            song_aspect_dd = nui.Dropdown(label="📏 Aspect ratio (canción)", choices=LTX_ASPECT_CHOICES, value=LTX_UI_CFG["song_aspect"],
+        gr.Markdown("### 🎤 Resolución de los clips lipsync de la canción")
+        with gr.Row():
+            song_res_dd    = gr.Dropdown(label="📐 Resolución lipsync canción", choices=LTX_RES_CHOICES, value=LTX_UI_CFG["song_res"])
+            song_aspect_dd = gr.Dropdown(label="📏 Aspect ratio (canción)", choices=LTX_ASPECT_CHOICES, value=LTX_UI_CFG["song_aspect"],
                                          info="Auto sigue la imagen de referencia. Solo aplica si eliges 720p/540p/480p.")
-        nui.Markdown("### ▶️ PASO 3.3 — Renderizar")
-        btn_render3  = nui.Button("▶️ Renderizar Etapa 3", variant="primary")
-        e3_status    = nui.Textbox(label="Estado Etapa 3", interactive=False)
-        e3_video     = nui.Video(label="Preview canción", height=240)
+        gr.Markdown("### ▶️ PASO 3.3 — Renderizar")
+        btn_render3  = gr.Button("▶️ Renderizar Etapa 3", variant="primary")
+        e3_status    = gr.Textbox(label="Estado Etapa 3", interactive=False)
+        e3_video     = gr.Video(label="Preview canción", height=240)
 
     # ════════════════════════════════════════════════════════
     # ETAPA 2 — DIÁLOGOS INICIALES
     # ════════════════════════════════════════════════════════
-    with nui.Tab("🎙️ ETAPA 2 — Diálogos iniciales"):
-        nui.HTML('''<div style="background:#0d2137;border-left:4px solid #2575fc;
+    with gr.Tab("🎙️ ETAPA 2 — Diálogos iniciales"):
+        gr.HTML('''<div style="background:#0d2137;border-left:4px solid #2575fc;
                    padding:10px;border-radius:6px;margin-bottom:12px;">
             <p style="color:#7eb8f7;margin:0;font-size:0.9em;">
             🎙️ <b>Requiere voz del concursante validada</b> (sección de arriba).<br>
             Los jueces usarán sus audios de plantilla (auto-transcritos).<br>
             Si no hay audio de juez, se aplica VoiceDesign fallback automático.
             </p></div>''')
-        with nui.Row():
-            e2_dlg_res = nui.Dropdown(label="📐 Resolución lipsync diálogos", choices=LTX_RES_CHOICES, value=LTX_UI_CFG["dlg_res"])
-            e2_dlg_asp = nui.Dropdown(label="📏 Aspect ratio (diálogos)", choices=LTX_ASPECT_CHOICES, value=LTX_UI_CFG["dlg_aspect"],
+        with gr.Row():
+            e2_dlg_res = gr.Dropdown(label="📐 Resolución lipsync diálogos", choices=LTX_RES_CHOICES, value=LTX_UI_CFG["dlg_res"])
+            e2_dlg_asp = gr.Dropdown(label="📏 Aspect ratio (diálogos)", choices=LTX_ASPECT_CHOICES, value=LTX_UI_CFG["dlg_aspect"],
                                       info="Auto sigue la imagen de referencia. Solo aplica si eliges 720p/540p/480p.")
 
-        historia_box = nui.Textbox(
+        historia_box = gr.Textbox(
             label="Historia personal del concursante",
             placeholder="Ej: 'Perdió su trabajo, cuida a sus hijos sola, "
                         "la música es su única salida...'",
             lines=4
         )
-        with nui.Row():
-            model_id_e2  = nui.Dropdown(
+        with gr.Row():
+            model_id_e2  = gr.Dropdown(
                 label="Modelo xKiro para guion",
                 choices=list(XKIRO_MODEL_OPTIONS.values()),
                 value=DEFAULT_XKIRO_TEXT_MODEL_ID,
                 allow_custom_value=True, scale=3
             )
-            fast_mode_e2 = nui.Checkbox(
+            fast_mode_e2 = gr.Checkbox(
                 label="Fast Mode TTS (sin transcripción ref)",
                 value=False, scale=1
             )
-        with nui.Row():
-            btn_e2_regen_guion = nui.Button("📝 Generar solo guion (sin TTS)",
+        with gr.Row():
+            btn_e2_regen_guion = gr.Button("📝 Generar solo guion (sin TTS)",
                                            variant="secondary")
-            btn_e2_actual      = nui.Button("⏯️ Generar Etapa 2 con guion actual",
+            btn_e2_actual      = gr.Button("⏯️ Generar Etapa 2 con guion actual",
                                            variant="primary")
-            btn_e2             = nui.Button("▶️ Ejecutar completa (guion NUEVO + TTS + video)",
+            btn_e2             = gr.Button("▶️ Ejecutar completa (guion NUEVO + TTS + video)",
                                            variant="secondary")
-        with nui.Row():
-            btn_e2_preview   = nui.Button("🖼️ Preview con imágenes (audio + imagen, sin lipsync)",
+        with gr.Row():
+            btn_e2_preview   = gr.Button("🖼️ Preview con imágenes (audio + imagen, sin lipsync)",
                                          variant="secondary")
-            btn_e2_continuar = nui.Button("🎬 Continuar con lipsync (usa guion y audios del preview)",
+            btn_e2_continuar = gr.Button("🎬 Continuar con lipsync (usa guion y audios del preview)",
                                          variant="primary")
-        e2_status = nui.Textbox(label="Estado Etapa 2", interactive=False, lines=3)
-        e2_preview_video = nui.Video(label="🖼️ Preview con imágenes (Etapa 2)", height=240)
-        e2_video  = nui.Video(label="Preview Etapa 2", height=240)
+        e2_status = gr.Textbox(label="Estado Etapa 2", interactive=False, lines=3)
+        e2_preview_video = gr.Video(label="🖼️ Preview con imágenes (Etapa 2)", height=240)
+        e2_video  = gr.Video(label="Preview Etapa 2", height=240)
 
-        nui.Markdown("### 🧩 Timeline de fragmentos — Etapa 2")
-        nui.Markdown("Cada fragmento muestra su estado y su clip. **🔄 Regenerar lipsync** rehace solo el clip LTX "
+        gr.Markdown("### 🧩 Timeline de fragmentos — Etapa 2")
+        gr.Markdown("Cada fragmento muestra su estado y su clip. **🔄 Regenerar lipsync** rehace solo el clip LTX "
                     "de ese fragmento (reutiliza su audio) y reensambla el video de la etapa.")
-        tick_e2 = nui.State(0)
-        btn_tl_e2 = nui.Button("🔄 Actualizar timeline E2", size="sm", variant="secondary")
-        regen_tl_st_e2 = nui.Textbox(label="Estado de regeneración (E2)", interactive=False, lines=2)
+        tick_e2 = gr.State(0)
+        btn_tl_e2 = gr.Button("🔄 Actualizar timeline E2", size="sm", variant="secondary")
+        regen_tl_st_e2 = gr.Textbox(label="Estado de regeneración (E2)", interactive=False, lines=2)
         _make_dialog_timeline("etapa2", tick_e2, regen_tl_st_e2, tpl_dd, personaje)
 
-        with nui.Accordion("🔄 Regenerar fragmento individual (E2)", open=False):
-            with nui.Row():
-                etapa_sel_e2  = nui.Dropdown(label="Etapa", choices=["etapa2","etapa4"],
+        with gr.Accordion("🔄 Regenerar fragmento individual (E2)", open=False):
+            with gr.Row():
+                etapa_sel_e2  = gr.Dropdown(label="Etapa", choices=["etapa2","etapa4"],
                                             value="etapa2")
-                frag_idx_n    = nui.Number(label="Índice fragmento (0-based)",
+                frag_idx_n    = gr.Number(label="Índice fragmento (0-based)",
                                           value=0, precision=0)
-            nuevo_txt = nui.Textbox(label="Nuevo texto (vacío=usar original)", lines=3)
-            btn_regen_frag  = nui.Button("🔄 Regenerar fragmento", variant="secondary")
-            regen_frag_st   = nui.Textbox(label="Estado", interactive=False)
+            nuevo_txt = gr.Textbox(label="Nuevo texto (vacío=usar original)", lines=3)
+            btn_regen_frag  = gr.Button("🔄 Regenerar fragmento", variant="secondary")
+            regen_frag_st   = gr.Textbox(label="Estado", interactive=False)
 
-        with nui.Row():
-            btn_ver_guion = nui.Button("📄 Ver guion JSON (E2 + E4)")
-        guion_json_box = nui.Code(label="Guion JSON", language="json", lines=20)
+        with gr.Row():
+            btn_ver_guion = gr.Button("📄 Ver guion JSON (E2 + E4)")
+        guion_json_box = gr.Code(label="Guion JSON", language="json", lines=20)
 
-        with nui.Accordion("✏️ EDITAR GUION MANUALMENTE", open=False):
-            nui.Markdown(
+        with gr.Accordion("✏️ EDITAR GUION MANUALMENTE", open=False):
+            gr.Markdown(
                     "Edita el JSON directamente. Cambia textos, emociones o duraciones.\n"
                     "Al guardar, pulsa **'⏯️ Generar Etapa con guion actual'** para usar "
                     "**este guion editado** (no se llama a la IA).\n"
                     "⚠ 'Ejecutar completa' genera un guion NUEVO (el anterior queda respaldado).\n"
                     "Solo se rehacen audio/video de los fragmentos cuyo texto cambió."
             )
-            with nui.Row():
-                etapa_edit_sel = nui.Dropdown(
+            with gr.Row():
+                etapa_edit_sel = gr.Dropdown(
                     label="Etapa a editar",
                     choices=["etapa2", "etapa4"],
                     value="etapa2", scale=1
                 )
-                btn_cargar_guion_edit = nui.Button(
+                btn_cargar_guion_edit = gr.Button(
                     "📥 Cargar guion actual", variant="secondary", scale=1
                 )
-            guion_edit_box = nui.Code(
+            guion_edit_box = gr.Code(
                 label="Guion JSON editable",
                 language="json",
                 lines=25,
                 interactive=True
             )
-            with nui.Row():
-                btn_guardar_guion_edit = nui.Button(
+            with gr.Row():
+                btn_guardar_guion_edit = gr.Button(
                     "💾 Guardar guion editado", variant="primary"
                 )
-                guion_edit_status = nui.Textbox(label="Estado", interactive=False)
+                guion_edit_status = gr.Textbox(label="Estado", interactive=False)
 
             # Wiring
             btn_cargar_guion_edit.click(
@@ -2415,20 +2417,20 @@ with nui.Blocks(css=AIQUEST_CSS, theme=nui.themes.Soft(),
     # ════════════════════════════════════════════════════════
     # ETAPA 4 — DIÁLOGOS FINALES
     # ════════════════════════════════════════════════════════
-    with nui.Tab("🏆 ETAPA 4 — Diálogos finales de los jueces"):
-        nui.HTML('''<div style="background:#0d2137;border-left:4px solid #6a11cb;
+    with gr.Tab("🏆 ETAPA 4 — Diálogos finales de los jueces"):
+        gr.HTML('''<div style="background:#0d2137;border-left:4px solid #6a11cb;
                    padding:10px;border-radius:6px;margin-bottom:12px;">
             <p style="color:#b0b8ff;margin:0;font-size:0.9em;">
             🎙️ <b>Requiere voz del concursante validada</b> (sección de arriba).<br>
             En esta etapa hablan principalmente los jueces (≥70% del tiempo).<br>
             La misma referencia del concursante se usa si éste responde brevemente.
             </p></div>''')
-        with nui.Row():
-            e4_dlg_res = nui.Dropdown(label="📐 Resolución lipsync diálogos", choices=LTX_RES_CHOICES, value=LTX_UI_CFG["dlg_res"])
-            e4_dlg_asp = nui.Dropdown(label="📏 Aspect ratio (diálogos)", choices=LTX_ASPECT_CHOICES, value=LTX_UI_CFG["dlg_aspect"],
+        with gr.Row():
+            e4_dlg_res = gr.Dropdown(label="📐 Resolución lipsync diálogos", choices=LTX_RES_CHOICES, value=LTX_UI_CFG["dlg_res"])
+            e4_dlg_asp = gr.Dropdown(label="📏 Aspect ratio (diálogos)", choices=LTX_ASPECT_CHOICES, value=LTX_UI_CFG["dlg_aspect"],
                                       info="Auto sigue la imagen de referencia. Solo aplica si eliges 720p/540p/480p.")
 
-        ctx_e4_box = nui.Textbox(
+        ctx_e4_box = gr.Textbox(
             label="Contexto para el guion (opcional) — historia del concursante / cómo fue su actuación",
             placeholder="Ej: 'Perdió su trabajo, cuida a sus hijos sola, la música es su única salida... "
                         "cantó con la voz quebrada y el público se puso de pie...'",
@@ -2436,49 +2438,49 @@ with nui.Blocks(css=AIQUEST_CSS, theme=nui.themes.Soft(),
             info="Se usa al generar un guion NUEVO de la Etapa 4. Vacío = comportamiento de siempre."
         )
 
-        with nui.Row():
-            model_id_e4  = nui.Dropdown(
+        with gr.Row():
+            model_id_e4  = gr.Dropdown(
                 label="Modelo xKiro para guion",
                 choices=list(XKIRO_MODEL_OPTIONS.values()),
                 value=DEFAULT_XKIRO_TEXT_MODEL_ID,
                 allow_custom_value=True, scale=3
             )
-            fast_mode_e4 = nui.Checkbox(
+            fast_mode_e4 = gr.Checkbox(
                 label="Fast Mode TTS", value=False, scale=1
             )
-        with nui.Row():
-            btn_e4_regen_guion = nui.Button("📝 Generar solo guion (sin TTS)",
+        with gr.Row():
+            btn_e4_regen_guion = gr.Button("📝 Generar solo guion (sin TTS)",
                                            variant="secondary")
-            btn_e4_actual      = nui.Button("⏯️ Generar Etapa 4 con guion actual",
+            btn_e4_actual      = gr.Button("⏯️ Generar Etapa 4 con guion actual",
                                            variant="primary")
-            btn_e4               = nui.Button("▶️ Ejecutar completa (guion NUEVO + TTS + video)",
+            btn_e4               = gr.Button("▶️ Ejecutar completa (guion NUEVO + TTS + video)",
                                            variant="secondary")
-        with nui.Row():
-            btn_e4_preview   = nui.Button("🖼️ Preview con imágenes (audio + imagen, sin lipsync)",
+        with gr.Row():
+            btn_e4_preview   = gr.Button("🖼️ Preview con imágenes (audio + imagen, sin lipsync)",
                                          variant="secondary")
-            btn_e4_continuar = nui.Button("🎬 Continuar con lipsync (usa guion y audios del preview)",
+            btn_e4_continuar = gr.Button("🎬 Continuar con lipsync (usa guion y audios del preview)",
                                          variant="primary")
-        e4_status = nui.Textbox(label="Estado Etapa 4", interactive=False, lines=3)
-        e4_preview_video = nui.Video(label="🖼️ Preview con imágenes (Etapa 4)", height=240)
-        e4_video  = nui.Video(label="Preview Etapa 4", height=240)
+        e4_status = gr.Textbox(label="Estado Etapa 4", interactive=False, lines=3)
+        e4_preview_video = gr.Video(label="🖼️ Preview con imágenes (Etapa 4)", height=240)
+        e4_video  = gr.Video(label="Preview Etapa 4", height=240)
 
-        nui.Markdown("### 🧩 Timeline de fragmentos — Etapa 4")
-        nui.Markdown("Cada fragmento muestra su estado y su clip. **🔄 Regenerar lipsync** rehace solo el clip LTX "
+        gr.Markdown("### 🧩 Timeline de fragmentos — Etapa 4")
+        gr.Markdown("Cada fragmento muestra su estado y su clip. **🔄 Regenerar lipsync** rehace solo el clip LTX "
                     "de ese fragmento (reutiliza su audio) y reensambla el video de la etapa.")
-        tick_e4 = nui.State(0)
-        btn_tl_e4 = nui.Button("🔄 Actualizar timeline E4", size="sm", variant="secondary")
-        regen_tl_st_e4 = nui.Textbox(label="Estado de regeneración (E4)", interactive=False, lines=2)
+        tick_e4 = gr.State(0)
+        btn_tl_e4 = gr.Button("🔄 Actualizar timeline E4", size="sm", variant="secondary")
+        regen_tl_st_e4 = gr.Textbox(label="Estado de regeneración (E4)", interactive=False, lines=2)
         _make_dialog_timeline("etapa4", tick_e4, regen_tl_st_e4, tpl_dd, personaje)
 
-        with nui.Accordion("🔄 Regenerar fragmento individual (E4)", open=False):
-            with nui.Row():
-                etapa_sel_e4  = nui.Dropdown(label="Etapa", choices=["etapa2","etapa4"],
+        with gr.Accordion("🔄 Regenerar fragmento individual (E4)", open=False):
+            with gr.Row():
+                etapa_sel_e4  = gr.Dropdown(label="Etapa", choices=["etapa2","etapa4"],
                                             value="etapa4")
-                frag_idx_e4   = nui.Number(label="Índice fragmento (0-based)",
+                frag_idx_e4   = gr.Number(label="Índice fragmento (0-based)",
                                            value=0, precision=0)
-            nuevo_txt_e4 = nui.Textbox(label="Nuevo texto (vacío=usar original)", lines=3)
-            btn_regen_frag_e4 = nui.Button("🔄 Regenerar fragmento E4", variant="secondary")
-            regen_frag_st_e4  = nui.Textbox(label="Estado", interactive=False)
+            nuevo_txt_e4 = gr.Textbox(label="Nuevo texto (vacío=usar original)", lines=3)
+            btn_regen_frag_e4 = gr.Button("🔄 Regenerar fragmento E4", variant="secondary")
+            regen_frag_st_e4  = gr.Textbox(label="Estado", interactive=False)
 
     # ════════════════════════════════════════════════════════
     # RENDER FINAL
@@ -2486,8 +2488,8 @@ with nui.Blocks(css=AIQUEST_CSS, theme=nui.themes.Soft(),
     # ════════════════════════════════════════════════════════
     # 🚀 AUTOMATIZACIÓN (v7)
     # ════════════════════════════════════════════════════════
-    with nui.Tab("🚀 AUTOMATIZACIÓN — generar varias etapas de una vez"):
-        nui.Markdown(
+    with gr.Tab("🚀 AUTOMATIZACIÓN — generar varias etapas de una vez"):
+        gr.Markdown(
             "Marca qué etapas generar y pulsa **Generar lo marcado**. Si desmarcas una (o las dos de diálogos) "
             "esa etapa se omite; con solo «Canción» marcada se genera únicamente la canción. "
             "Cada etapa es independiente: si una falla se anota y se sigue con las demás. "
@@ -2495,82 +2497,82 @@ with nui.Blocks(css=AIQUEST_CSS, theme=nui.themes.Soft(),
             "💡 Para **validar primero y rehacer después**: modo «Solo preview con imágenes», revisa el timeline y "
             "luego «🎬 Continuar con lipsync» en cada etapa (reutiliza guion y audios)."
         )
-        with nui.Row():
-            au_dlg_res = nui.Dropdown(label="📐 Resolución lipsync diálogos", choices=LTX_RES_CHOICES, value=LTX_UI_CFG["dlg_res"])
-            au_dlg_asp = nui.Dropdown(label="📏 Aspect ratio (diálogos)", choices=LTX_ASPECT_CHOICES, value=LTX_UI_CFG["dlg_aspect"],
+        with gr.Row():
+            au_dlg_res = gr.Dropdown(label="📐 Resolución lipsync diálogos", choices=LTX_RES_CHOICES, value=LTX_UI_CFG["dlg_res"])
+            au_dlg_asp = gr.Dropdown(label="📏 Aspect ratio (diálogos)", choices=LTX_ASPECT_CHOICES, value=LTX_UI_CFG["dlg_aspect"],
                                       info="Auto sigue la imagen de referencia. Solo aplica si eliges 720p/540p/480p.")
-        with nui.Row():
-            au_far_res = nui.Dropdown(label="📐 Resolución clips lejanos", choices=LTX_RES_CHOICES, value=LTX_UI_CFG["far_res"])
-            au_far_asp = nui.Dropdown(label="📏 Aspect ratio (lejanos)", choices=LTX_ASPECT_CHOICES, value=LTX_UI_CFG["far_aspect"])
-            au_far_dur = nui.Dropdown(label="⏱️ Duración fragmento lejano", choices=["2s", "3s", "5s"], value=f"{int(LTX_UI_CFG['far_dur'])}s")
-        with nui.Row():
-            au_song_res = nui.Dropdown(label="📐 Resolución lipsync canción", choices=LTX_RES_CHOICES, value=LTX_UI_CFG["song_res"])
-            au_song_asp = nui.Dropdown(label="📏 Aspect ratio (canción)", choices=LTX_ASPECT_CHOICES, value=LTX_UI_CFG["song_aspect"])
-        with nui.Row():
-            auto_e2 = nui.Checkbox(label="🎙️ Etapa 2 (diálogos iniciales)", value=True)
-            auto_e3 = nui.Checkbox(label="🎵 Canción (Etapa 3)", value=True)
-            auto_e4 = nui.Checkbox(label="🏆 Etapa 4 (jueces finales)", value=True)
-        with nui.Row():
-            auto_modo_dialogo = nui.Radio(label="Modo de diálogos (E2/E4)",
+        with gr.Row():
+            au_far_res = gr.Dropdown(label="📐 Resolución clips lejanos", choices=LTX_RES_CHOICES, value=LTX_UI_CFG["far_res"])
+            au_far_asp = gr.Dropdown(label="📏 Aspect ratio (lejanos)", choices=LTX_ASPECT_CHOICES, value=LTX_UI_CFG["far_aspect"])
+            au_far_dur = gr.Dropdown(label="⏱️ Duración fragmento lejano", choices=["2s", "3s", "5s"], value=f"{int(LTX_UI_CFG['far_dur'])}s")
+        with gr.Row():
+            au_song_res = gr.Dropdown(label="📐 Resolución lipsync canción", choices=LTX_RES_CHOICES, value=LTX_UI_CFG["song_res"])
+            au_song_asp = gr.Dropdown(label="📏 Aspect ratio (canción)", choices=LTX_ASPECT_CHOICES, value=LTX_UI_CFG["song_aspect"])
+        with gr.Row():
+            auto_e2 = gr.Checkbox(label="🎙️ Etapa 2 (diálogos iniciales)", value=True)
+            auto_e3 = gr.Checkbox(label="🎵 Canción (Etapa 3)", value=True)
+            auto_e4 = gr.Checkbox(label="🏆 Etapa 4 (jueces finales)", value=True)
+        with gr.Row():
+            auto_modo_dialogo = gr.Radio(label="Modo de diálogos (E2/E4)",
                                          choices=list(_MODOS_DIALOGO.keys()),
                                          value=list(_MODOS_DIALOGO.keys())[0])
-            auto_modo_guion = nui.Radio(label="Guion de E2/E4",
+            auto_modo_guion = gr.Radio(label="Guion de E2/E4",
                                        choices=list(_MODOS_GUION.keys()),
                                        value=list(_MODOS_GUION.keys())[0])
-        with nui.Row():
-            auto_ctx_e2 = nui.Textbox(
+        with gr.Row():
+            auto_ctx_e2 = gr.Textbox(
                 label="📝 Contexto del guion — Etapa 2 (opcional)",
                 lines=4,
                 placeholder="Ej: historia personal del concursante...",
                 info="Si lo rellenas, sustituye a «Historia personal» de la Etapa 2 solo dentro de la automatización."
             )
-            auto_ctx_e4 = nui.Textbox(
+            auto_ctx_e4 = gr.Textbox(
                 label="📝 Contexto del guion — Etapa 4 (opcional)",
                 lines=4,
                 placeholder="Ej: la misma historia + cómo fue la actuación...",
                 info="Si está vacío se usa el contexto de la sección Etapa 4."
             )
-        nui.Markdown("ℹ️ Los contextos solo se aplican cuando se **escribe un guion nuevo**: elige "
+        gr.Markdown("ℹ️ Los contextos solo se aplican cuando se **escribe un guion nuevo**: elige "
                     "«Generar guion NUEVO» (con «Reutilizar» y un guion ya existente no se vuelve a escribir).")
-        with nui.Row():
-            auto_reconstruir_tl = nui.Checkbox(
+        with gr.Row():
+            auto_reconstruir_tl = gr.Checkbox(
                 label="Reconstruir el timeline de la canción (si no, se conserva el que ya validaste)",
                 value=False)
-            auto_render_final = nui.Checkbox(
+            auto_render_final = gr.Checkbox(
                 label="Renderizar VIDEO FINAL al terminar (solo con diálogos en modo Completo)", value=False)
-        with nui.Row():
-            btn_auto_todo = nui.Button("🚀 Generar lo marcado", variant="primary", size="lg")
-            btn_auto_e2e4 = nui.Button("🎙️ Solo Etapas 2 y 4 (juntas)", variant="secondary")
-            btn_auto_cancion = nui.Button("🎵 Solo canción", variant="secondary")
-        auto_status = nui.Textbox(label="Progreso de la automatización", interactive=False, lines=10)
-        auto_video  = nui.Video(label="Último video generado", height=300)
+        with gr.Row():
+            btn_auto_todo = gr.Button("🚀 Generar lo marcado", variant="primary", size="lg")
+            btn_auto_e2e4 = gr.Button("🎙️ Solo Etapas 2 y 4 (juntas)", variant="secondary")
+            btn_auto_cancion = gr.Button("🎵 Solo canción", variant="secondary")
+        auto_status = gr.Textbox(label="Progreso de la automatización", interactive=False, lines=10)
+        auto_video  = gr.Video(label="Último video generado", height=300)
 
-    with nui.Tab("🎞️ RENDER FINAL"):
-        with nui.Row():
-            etapa2_on = nui.Checkbox(label="Incluir Etapa 2 (diálogos iniciales)", value=True)
-            nui.Markdown("**Etapa 3: siempre incluida**")
-            etapa4_on = nui.Checkbox(label="Incluir Etapa 4 (jueces finales)", value=True)
-        btn_final    = nui.Button("🏁 Renderizar VIDEO FINAL", variant="primary", size="lg")
-        final_status = nui.Textbox(label="Estado", interactive=False)
-        final_video  = nui.Video(label="VIDEO FINAL", height=360)
+    with gr.Tab("🎞️ RENDER FINAL"):
+        with gr.Row():
+            etapa2_on = gr.Checkbox(label="Incluir Etapa 2 (diálogos iniciales)", value=True)
+            gr.Markdown("**Etapa 3: siempre incluida**")
+            etapa4_on = gr.Checkbox(label="Incluir Etapa 4 (jueces finales)", value=True)
+        btn_final    = gr.Button("🏁 Renderizar VIDEO FINAL", variant="primary", size="lg")
+        final_status = gr.Textbox(label="Estado", interactive=False)
+        final_video  = gr.Video(label="VIDEO FINAL", height=360)
 
     # ════════════════════════════════════════════════════════
     # UTILIDADES
     # ════════════════════════════════════════════════════════
-    with nui.Tab("🛠️ Utilidades"):
-        with nui.Row():
-            btn_estado  = nui.Button("📋 Ver estado completo")
-            btn_dataset = nui.Button("☁️ Publicar → Kaggle Dataset")
-        util_status = nui.Textbox(label="Info", interactive=False, lines=10)
+    with gr.Tab("🛠️ Utilidades"):
+        with gr.Row():
+            btn_estado  = gr.Button("📋 Ver estado completo")
+            btn_dataset = gr.Button("☁️ Publicar → Kaggle Dataset")
+        util_status = gr.Textbox(label="Info", interactive=False, lines=10)
 
     # ════════════════════════════════════════════════════════
     # LOGS
     # ════════════════════════════════════════════════════════
-    with nui.Tab("📟 Consola (run.log)"):
-        logs_box = nui.Textbox(label="Logs", value=tail_log(),
+    with gr.Tab("📟 Consola (run.log)"):
+        logs_box = gr.Textbox(label="Logs", value=tail_log(),
                               lines=28, max_lines=50, interactive=False)
     _main_tabs.__exit__(None, None, None)
-    timer = nui.Timer(2.5)
+    timer = gr.Timer(2.5)
 
     # ════════════════════════════════════════════════════════
     # WIRING — TODOS LOS EVENTOS
@@ -2660,9 +2662,9 @@ with nui.Blocks(css=AIQUEST_CSS, theme=nui.themes.Soft(),
     # Etapa 1: galería visible + regeneración + prompt de A editable
     def _e1_gal():
         return _gallery_images(_CUR_VP_DIR) if _CUR_VP_DIR and os.path.isdir(_CUR_VP_DIR) else []
-    def _e1_gal_sel(evt: nui.SelectData):
+    def _e1_gal_sel(evt: gr.SelectData):
         try: return _gallery_images(_CUR_VP_DIR)[evt.index][1]
-        except Exception: return nui.update()
+        except Exception: return gr.update()
     def _e1_regen(key, personaje, p_reemplazar, edad, vestuario, planos):
         return ui_etapa1_paso(key, None, personaje, p_reemplazar, edad, vestuario, planos)[0]
     demo.load(_e1_gal, [], [e1_live_gallery])
@@ -2745,7 +2747,7 @@ with nui.Blocks(css=AIQUEST_CSS, theme=nui.themes.Soft(),
         def _f(v):
             ltx_cfg_set(_k, v)
             if _n:
-                return tuple(nui.update(value=v) for _ in range(_n))
+                return tuple(gr.update(value=v) for _ in range(_n))
         return _f
     _LTX_MIR = {"far_res": [far_res_dd, au_far_res], "far_aspect": [far_aspect_dd, au_far_asp],
                 "far_dur": [far_dur_dd, au_far_dur], "song_res": [song_res_dd, au_song_res],
@@ -2926,6 +2928,6 @@ with nui.Blocks(css=AIQUEST_CSS, theme=nui.themes.Soft(),
 
 
 # ════════════════════════════════════════════════════════════════
-# MOSTRAR UI
+# LAUNCH — CSS y theme van aquí en Gradio 6
 # ════════════════════════════════════════════════════════════════
-demo.launch()
+demo.queue(max_size=10).launch(share=True, show_error=True)

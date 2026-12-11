@@ -9,7 +9,7 @@
 import os, sys, json, re, time, mimetypes, subprocess, threading, tempfile
 from datetime import datetime, timezone
 import requests
-from gottalent import nui
+import gradio as gr
 
 CONFIG_DIR  = "/kaggle/working/yt_uploader"          # ← contiene secretos/tokens
 CONFIG_PATH = os.path.join(CONFIG_DIR, "config.json")
@@ -145,11 +145,11 @@ def _xk_json(system_prompt, user_prompt, model_id):
 
 def ai_generate(prompt, ctx, model_name, n, tags_cur, footer, lang):
     if not (prompt or "").strip():
-        raise nui.Error("Escribe el prompt / idea del video.")
+        raise gr.Error("Escribe el prompt / idea del video.")
     models = _xk_models()
     model_id = models.get(model_name) or globals().get("DEFAULT_XKIRO_TEXT_MODEL_ID")
     if not model_id:
-        raise nui.Error("No hay modelo xKiro disponible (ejecuta la celda de xKiro primero).")
+        raise gr.Error("No hay modelo xKiro disponible (ejecuta la celda de xKiro primero).")
     n = int(n or 6)
     system = ("Eres un experto en SEO y estrategia de YouTube. "
               "Respondes ÚNICAMENTE con JSON válido, sin markdown ni texto extra.")
@@ -172,7 +172,7 @@ Formato exacto:
     try:
         data = _xk_json(system, user, model_id)
     except Exception as e:
-        raise nui.Error(f"xKiro falló: {e}")
+        raise gr.Error(f"xKiro falló: {e}")
     titles, seen = [], set()
     for t in data.get("titles", []):
         t = _clean_text(str(t)).strip('"“”')[:100]
@@ -191,11 +191,11 @@ Formato exacto:
         if len(h) > 1: hs.append(h)
     if hs:
         desc += "\n\n" + " ".join(hs)
-    return (nui.Radio(choices=titles, value=None), desc, ", ".join(merged),
+    return (gr.Radio(choices=titles, value=None), desc, ", ".join(merged),
             f"✅ {len(titles)} títulos generados con {model_name or model_id}. Elige uno abajo.")
 
 def _skip():
-    return nui.skip() if hasattr(gr, "skip") else nui.update()
+    return gr.skip() if hasattr(gr, "skip") else gr.update()
 
 def pick_title(t):
     return t if t else _skip()
@@ -247,12 +247,12 @@ def video_info(sel, man, upl):
 
 def extract_frame(sel, man, upl, sec):
     p = _resolve_video(sel, man, upl)
-    if not p: raise nui.Error("Elige un video primero.")
+    if not p: raise gr.Error("Elige un video primero.")
     out = os.path.join(tempfile.gettempdir(), f"yt_thumb_{int(time.time())}.jpg")
     r = subprocess.run(["ffmpeg", "-y", "-ss", str(float(sec or 0)), "-i", p, "-frames:v", "1",
                         "-vf", "scale=1280:-2", "-q:v", "3", out], capture_output=True, text=True)
     if r.returncode != 0 or not os.path.isfile(out):
-        raise nui.Error("No se pudo extraer el frame.")
+        raise gr.Error("No se pudo extraer el frame.")
     return out
 
 def _prep_thumb(path):
@@ -425,12 +425,12 @@ def do_upload(alias, vsel, vman, vupl, title, desc, tags, privacy, cat, lang, ki
 def dev_start(alias, cid, csec, state):
     alias, cid, csec = (alias or "").strip(), (cid or "").strip(), (csec or "").strip()
     if not (alias and cid and csec):
-        raise nui.Error("Rellena alias, Client ID y Client Secret.")
+        raise gr.Error("Rellena alias, Client ID y Client Secret.")
     r = requests.post("https://oauth2.googleapis.com/device/code",
                       data={"client_id": cid, "scope": OAUTH_SCOPE}, timeout=30)
     j = r.json()
     if "device_code" not in j:
-        raise nui.Error(f"Google rechazó la solicitud: {j.get('error')} {j.get('error_description', '')}. "
+        raise gr.Error(f"Google rechazó la solicitud: {j.get('error')} {j.get('error_description', '')}. "
                        "¿El cliente es de tipo «TV y dispositivos de entrada limitada»?")
     state = {"alias": alias, "cid": cid, "csec": csec, "device_code": j["device_code"],
              "interval": int(j.get("interval", 5)), "exp": time.time() + int(j.get("expires_in", 1800))}
@@ -448,7 +448,7 @@ def _channels_md():
                      f"`{c.get('channel_id', '')}`" for a, c in cfg["channels"].items())
 
 def dev_finish(state):
-    if not state: raise nui.Error("Primero pulsa «Pedir código».")
+    if not state: raise gr.Error("Primero pulsa «Pedir código».")
     interval, tok = state["interval"], None
     while time.time() < state["exp"]:
         j = requests.post("https://oauth2.googleapis.com/token", data={
@@ -459,10 +459,10 @@ def dev_finish(state):
         err = j.get("error")
         if err == "authorization_pending": time.sleep(interval); continue
         if err == "slow_down": interval += 5; time.sleep(interval); continue
-        raise nui.Error(f"Autorización fallida: {err} {j.get('error_description', '')}")
-    if not tok: raise nui.Error("El código expiró. Pide uno nuevo.")
+        raise gr.Error(f"Autorización fallida: {err} {j.get('error_description', '')}")
+    if not tok: raise gr.Error("El código expiró. Pide uno nuevo.")
     if not tok.get("refresh_token"):
-        raise nui.Error("Google no devolvió refresh_token. Revoca el acceso de la app en tu cuenta y repite.")
+        raise gr.Error("Google no devolvió refresh_token. Revoca el acceso de la app en tu cuenta y repite.")
     cfg = _load_cfg()
     alias = state["alias"]
     old = cfg["channels"].get(alias, {})
@@ -486,11 +486,11 @@ def dev_finish(state):
             msg += " ⚠️ La cuenta elegida no tiene canal de YouTube."
     except Exception as e:
         msg += f" ⚠️ No se pudo leer el canal: {e}"
-    return (msg, nui.Dropdown(choices=_ch_choices(), value=alias),
-            nui.Dropdown(choices=_ch_choices(), value=alias), _channels_md(), None)
+    return (msg, gr.Dropdown(choices=_ch_choices(), value=alias),
+            gr.Dropdown(choices=_ch_choices(), value=alias), _channels_md(), None)
 
 def verify_channel(alias):
-    if not alias: raise nui.Error("Elige un canal.")
+    if not alias: raise gr.Error("Elige un canal.")
     info = _channel_info(alias)
     if not info: return "⚠️ Token válido pero la cuenta no tiene canal."
     cfg = _load_cfg()
@@ -500,16 +500,16 @@ def verify_channel(alias):
     return f"✅ «{alias}» funciona → {info['title']} ({info['id']})"
 
 def delete_channel(alias, confirm):
-    if not alias: raise nui.Error("Elige un canal.")
-    if not confirm: raise nui.Error("Marca la casilla de confirmación.")
+    if not alias: raise gr.Error("Elige un canal.")
+    if not confirm: raise gr.Error("Marca la casilla de confirmación.")
     cfg = _load_cfg()
     cfg["channels"].pop(alias, None)
     if cfg["last_channel"] == alias: cfg["last_channel"] = ""
     _save_cfg(cfg); _TOK.pop(alias, None)
     ch = _ch_choices()
     first = ch[0][1] if ch else None
-    return (f"🗑️ Canal «{alias}» eliminado.", nui.Dropdown(choices=ch, value=first),
-            nui.Dropdown(choices=ch, value=first), _channels_md())
+    return (f"🗑️ Canal «{alias}» eliminado.", gr.Dropdown(choices=ch, value=first),
+            gr.Dropdown(choices=ch, value=first), _channels_md())
 
 # ───────────────────────── Perfiles por canal ─────────────────────────
 def on_channel_change(ch):
@@ -523,7 +523,7 @@ def on_channel_change(ch):
 
 def save_defaults(ch, *vals):
     if not ch or ch not in _load_cfg()["channels"]:
-        raise nui.Error("Elige un canal primero.")
+        raise gr.Error("Elige un canal primero.")
     d = dict(zip(PROF_KEYS, vals))
     d["n_titles"] = int(d.get("n_titles") or 6)
     cfg = _load_cfg()
@@ -532,12 +532,12 @@ def save_defaults(ch, *vals):
     return f"💾 Predeterminados guardados para «{ch}» (se autorrellenarán en los próximos videos)."
 
 def load_playlists(ch, current):
-    if not ch: raise nui.Error("Elige un canal.")
+    if not ch: raise gr.Error("Elige un canal.")
     r = requests.get(f"{YT_API}/playlists", params={"part": "snippet", "mine": "true", "maxResults": 50},
                      headers=_auth(ch), timeout=30)
-    if r.status_code != 200: raise nui.Error(_yt_err(r))
+    if r.status_code != 200: raise gr.Error(_yt_err(r))
     items = [("— ninguna —", "")] + [(i["snippet"]["title"], i["id"]) for i in r.json().get("items", [])]
-    return nui.Dropdown(choices=items, value=current or "")
+    return gr.Dropdown(choices=items, value=current or "")
 
 # ───────────────────────── UI ─────────────────────────
 CATEGORIES = [("Cine y animación", "1"), ("Autos", "2"), ("Música", "10"), ("Mascotas", "15"),
@@ -552,105 +552,105 @@ _ch0 = _ch_choices()
 _last0 = _cfg0["last_channel"] if _cfg0["last_channel"] in _cfg0["channels"] else (_ch0[0][1] if _ch0 else None)
 _models0 = list(_xk_models().keys())
 
-with nui.Blocks(title="Subida a YouTube") as demo_yt:
-    nui.Markdown("# 📺 Subida a YouTube — multi-canal + xKiro")
-    with nui.Tabs():
+with gr.Blocks(title="Subida a YouTube") as demo_yt:
+    gr.Markdown("# 📺 Subida a YouTube — multi-canal + xKiro")
+    with gr.Tabs():
         # ───────── TAB SUBIR ─────────
-        with nui.Tab("📤 Subir video"):
-            with nui.Row():
-                ch_dd = nui.Dropdown(choices=_ch_choices(), value=_last0, label="Canal", scale=3)
-            nui.Markdown("### 1) Video")
-            with nui.Row():
-                vid_dd = nui.Dropdown(choices=_scan_videos(), value=None, label="Videos encontrados en el servidor", scale=4)
-                vid_ref = nui.Button("🔄", scale=1)
-            with nui.Row():
-                vid_man = nui.Textbox(label="…o ruta manual", placeholder="/kaggle/working/.../video.mp4")
-                vid_up = nui.File(label="…o subir archivo", type="filepath", file_types=["video"])
-            vid_info = nui.Textbox(label="Info del video", interactive=False, lines=2)
+        with gr.Tab("📤 Subir video"):
+            with gr.Row():
+                ch_dd = gr.Dropdown(choices=_ch_choices(), value=_last0, label="Canal", scale=3)
+            gr.Markdown("### 1) Video")
+            with gr.Row():
+                vid_dd = gr.Dropdown(choices=_scan_videos(), value=None, label="Videos encontrados en el servidor", scale=4)
+                vid_ref = gr.Button("🔄", scale=1)
+            with gr.Row():
+                vid_man = gr.Textbox(label="…o ruta manual", placeholder="/kaggle/working/.../video.mp4")
+                vid_up = gr.File(label="…o subir archivo (lento por el túnel)", type="filepath", file_types=["video"])
+            vid_info = gr.Textbox(label="Info del video", interactive=False, lines=2)
 
-            nui.Markdown("### 2) Texto con xKiro")
-            with nui.Accordion("🤖 Generar títulos, descripción y tags", open=True):
-                prompt_tb = nui.Textbox(label="Prompt / idea del video", lines=4,
+            gr.Markdown("### 2) Texto con xKiro")
+            with gr.Accordion("🤖 Generar títulos, descripción y tags", open=True):
+                prompt_tb = gr.Textbox(label="Prompt / idea del video", lines=4,
                                        placeholder="Ej: Final de Got Talent con cantante tímida que sorprende a los jueces con una balada…")
-                ctx_tb = nui.Textbox(label="Contexto del canal (se guarda por canal)", lines=2,
+                ctx_tb = gr.Textbox(label="Contexto del canal (se guarda por canal)", lines=2,
                                     placeholder="Tono, público objetivo, estilo, palabras clave fijas…")
-                with nui.Row():
-                    model_dd = nui.Dropdown(choices=_models0, value=(_models0[0] if _models0 else None),
+                with gr.Row():
+                    model_dd = gr.Dropdown(choices=_models0, value=(_models0[0] if _models0 else None),
                                            label="Modelo xKiro", allow_custom_value=True)
-                    ntitles_sl = nui.Slider(3, 10, value=6, step=1, label="Nº de títulos")
-                gen_btn = nui.Button("✨ Generar con xKiro", variant="primary")
-                ai_status = nui.Markdown()
-                titles_rd = nui.Radio(choices=[], label="Títulos sugeridos (elige uno → pasa al campo Título)")
-            title_tb = nui.Textbox(label="Título (máx. 100)", max_lines=2)
-            desc_tb = nui.Textbox(label="Descripción (máx. 5000 bytes)", lines=12)
-            tags_tb = nui.Textbox(label="Etiquetas (separadas por coma)", lines=2)
+                    ntitles_sl = gr.Slider(3, 10, value=6, step=1, label="Nº de títulos")
+                gen_btn = gr.Button("✨ Generar con xKiro", variant="primary")
+                ai_status = gr.Markdown()
+                titles_rd = gr.Radio(choices=[], label="Títulos sugeridos (elige uno → pasa al campo Título)")
+            title_tb = gr.Textbox(label="Título (máx. 100)", max_lines=2)
+            desc_tb = gr.Textbox(label="Descripción (máx. 5000 bytes)", lines=12)
+            tags_tb = gr.Textbox(label="Etiquetas (separadas por coma)", lines=2)
 
-            nui.Markdown("### 3) Ajustes de publicación")
-            with nui.Row():
-                privacy_rd = nui.Radio([("Privado", "private"), ("No listado", "unlisted"), ("Público", "public")],
+            gr.Markdown("### 3) Ajustes de publicación")
+            with gr.Row():
+                privacy_rd = gr.Radio([("Privado", "private"), ("No listado", "unlisted"), ("Público", "public")],
                                       value="private", label="Visibilidad")
-                category_dd = nui.Dropdown(CATEGORIES, value="22", label="Categoría")
-                lang_dd = nui.Dropdown(LANGS, value="es", label="Idioma", allow_custom_value=True)
-            with nui.Row():
-                kids_cb = nui.Checkbox(label="Hecho para niños", value=False)
-                synth_cb = nui.Checkbox(label="Contenido alterado/sintético (IA)", value=True)
-                embed_cb = nui.Checkbox(label="Permitir insertar", value=True)
-                stats_cb = nui.Checkbox(label="Estadísticas públicas", value=True)
-                notify_cb = nui.Checkbox(label="Notificar a suscriptores", value=False)
-            license_rd = nui.Radio([("YouTube estándar", "youtube"), ("Creative Commons", "creativeCommon")],
+                category_dd = gr.Dropdown(CATEGORIES, value="22", label="Categoría")
+                lang_dd = gr.Dropdown(LANGS, value="es", label="Idioma", allow_custom_value=True)
+            with gr.Row():
+                kids_cb = gr.Checkbox(label="Hecho para niños", value=False)
+                synth_cb = gr.Checkbox(label="Contenido alterado/sintético (IA)", value=True)
+                embed_cb = gr.Checkbox(label="Permitir insertar", value=True)
+                stats_cb = gr.Checkbox(label="Estadísticas públicas", value=True)
+                notify_cb = gr.Checkbox(label="Notificar a suscriptores", value=False)
+            license_rd = gr.Radio([("YouTube estándar", "youtube"), ("Creative Commons", "creativeCommon")],
                                   value="youtube", label="Licencia")
-            with nui.Row():
-                playlist_dd = nui.Dropdown(choices=[("— ninguna —", "")], value="", allow_custom_value=True,
+            with gr.Row():
+                playlist_dd = gr.Dropdown(choices=[("— ninguna —", "")], value="", allow_custom_value=True,
                                           label="Lista de reproducción (ID)", scale=4)
-                pl_btn = nui.Button("🔄 Cargar listas del canal", scale=1)
-            with nui.Row():
-                sched_tb = nui.Textbox(label="Programar (opcional) AAAA-MM-DD HH:MM", placeholder="2026-10-15 18:30")
-                tz_tb = nui.Textbox(label="Zona horaria", value="UTC", placeholder="America/New_York")
-            footer_tb = nui.Textbox(label="Pie fijo de descripción (se añade al generar con xKiro)", lines=3,
+                pl_btn = gr.Button("🔄 Cargar listas del canal", scale=1)
+            with gr.Row():
+                sched_tb = gr.Textbox(label="Programar (opcional) AAAA-MM-DD HH:MM", placeholder="2026-10-15 18:30")
+                tz_tb = gr.Textbox(label="Zona horaria", value="UTC", placeholder="America/New_York")
+            footer_tb = gr.Textbox(label="Pie fijo de descripción (se añade al generar con xKiro)", lines=3,
                                    placeholder="Redes, enlaces, avisos legales…")
 
-            nui.Markdown("### 4) Miniatura (opcional)")
-            with nui.Row():
-                thumb_img = nui.Image(label="Miniatura (JPG/PNG ≤ 2 MB)", type="filepath", height=220)
-                with nui.Column():
-                    frame_sec = nui.Number(value=3, label="Segundo del frame a extraer", precision=1)
-                    frame_btn = nui.Button("🎞️ Extraer frame del video")
+            gr.Markdown("### 4) Miniatura (opcional)")
+            with gr.Row():
+                thumb_img = gr.Image(label="Miniatura (JPG/PNG ≤ 2 MB)", type="filepath", height=220)
+                with gr.Column():
+                    frame_sec = gr.Number(value=3, label="Segundo del frame a extraer", precision=1)
+                    frame_btn = gr.Button("🎞️ Extraer frame del video")
 
-            with nui.Row():
-                save_btn = nui.Button("💾 Guardar ajustes como predeterminados del canal")
-                up_btn = nui.Button("🚀 SUBIR A YOUTUBE", variant="primary")
-            save_msg = nui.Markdown()
-            up_status = nui.Textbox(label="Estado de la subida", lines=8, interactive=False)
-            nui.Markdown("**Últimas subidas**")
-            hist_md = nui.Markdown(_history_md())
+            with gr.Row():
+                save_btn = gr.Button("💾 Guardar ajustes como predeterminados del canal")
+                up_btn = gr.Button("🚀 SUBIR A YOUTUBE", variant="primary")
+            save_msg = gr.Markdown()
+            up_status = gr.Textbox(label="Estado de la subida", lines=8, interactive=False)
+            gr.Markdown("**Últimas subidas**")
+            hist_md = gr.Markdown(_history_md())
 
         # ───────── TAB CANALES ─────────
-        with nui.Tab("🔑 Canales / APIs"):
-            with nui.Accordion("📘 Cómo obtener Client ID / Secret (una vez por proyecto)", open=False):
-                nui.Markdown(
+        with gr.Tab("🔑 Canales / APIs"):
+            with gr.Accordion("📘 Cómo obtener Client ID / Secret (una vez por proyecto)", open=False):
+                gr.Markdown(
                     "1. console.cloud.google.com → crea un proyecto → **APIs y servicios → Biblioteca** → activa **YouTube Data API v3**.\n"
                     "2. **Pantalla de consentimiento OAuth** → pásala a **«En producción»** (en «Pruebas» el token caduca a los 7 días).\n"
                     "3. **Credenciales → Crear → ID de cliente OAuth** → tipo **«TV y dispositivos de entrada limitada»**.\n"
                     "4. Copia Client ID y Client Secret aquí. Puedes reutilizar el mismo cliente para varios canales; "
                     "al autorizar, Google te deja elegir el canal.")
-            with nui.Row():
-                new_alias = nui.Textbox(label="Alias del canal", placeholder="Mi canal principal")
-                new_cid = nui.Textbox(label="Client ID", value=_cfg0["last_client"].get("client_id", ""))
-                new_csec = nui.Textbox(label="Client Secret", type="password",
+            with gr.Row():
+                new_alias = gr.Textbox(label="Alias del canal", placeholder="Mi canal principal")
+                new_cid = gr.Textbox(label="Client ID", value=_cfg0["last_client"].get("client_id", ""))
+                new_csec = gr.Textbox(label="Client Secret", type="password",
                                       value=_cfg0["last_client"].get("client_secret", ""))
-            dev_state = nui.State(None)
-            start_btn = nui.Button("1️⃣ Pedir código de autorización")
-            dev_md = nui.Markdown()
-            finish_btn = nui.Button("2️⃣ ✅ Ya autoricé → guardar canal", variant="primary")
-            conn_msg = nui.Markdown()
-            nui.Markdown("### Canales guardados")
-            channels_md = nui.Markdown(_channels_md())
-            with nui.Row():
-                manage_dd = nui.Dropdown(choices=_ch_choices(), value=_last0, label="Canal")
-                verify_btn = nui.Button("🔍 Verificar")
-                del_cb = nui.Checkbox(label="Confirmo borrar", value=False)
-                del_btn = nui.Button("🗑️ Eliminar canal")
-            manage_msg = nui.Markdown()
+            dev_state = gr.State(None)
+            start_btn = gr.Button("1️⃣ Pedir código de autorización")
+            dev_md = gr.Markdown()
+            finish_btn = gr.Button("2️⃣ ✅ Ya autoricé → guardar canal", variant="primary")
+            conn_msg = gr.Markdown()
+            gr.Markdown("### Canales guardados")
+            channels_md = gr.Markdown(_channels_md())
+            with gr.Row():
+                manage_dd = gr.Dropdown(choices=_ch_choices(), value=_last0, label="Canal")
+                verify_btn = gr.Button("🔍 Verificar")
+                del_cb = gr.Checkbox(label="Confirmo borrar", value=False)
+                del_btn = gr.Button("🗑️ Eliminar canal")
+            manage_msg = gr.Markdown()
 
     # ───────── Cableado ─────────
     PROF_COMPS = [privacy_rd, category_dd, lang_dd, tags_tb, footer_tb, kids_cb, synth_cb, embed_cb,
@@ -658,7 +658,7 @@ with nui.Blocks(title="Subida a YouTube") as demo_yt:
 
     ch_dd.change(on_channel_change, ch_dd, PROF_COMPS)
     demo_yt.load(on_channel_change, ch_dd, PROF_COMPS)
-    vid_ref.click(lambda: nui.Dropdown(choices=_scan_videos(), value=None), None, vid_dd)
+    vid_ref.click(lambda: gr.Dropdown(choices=_scan_videos(), value=None), None, vid_dd)
     for _c in (vid_dd, vid_man, vid_up):
         _c.change(video_info, [vid_dd, vid_man, vid_up], vid_info)
     gen_btn.click(ai_generate, [prompt_tb, ctx_tb, model_dd, ntitles_sl, tags_tb, footer_tb, lang_dd],
@@ -681,4 +681,4 @@ try:
     demo_yt.close()   # si re-ejecutas la celda, cierra solo ESTA UI (no las otras)
 except Exception:
     pass
-demo_yt.launch()
+demo_yt.queue().launch(share=True, prevent_thread_lock=True, show_error=True)

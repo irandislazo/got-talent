@@ -10,7 +10,7 @@
 # - Si borras un modelo que luego se necesita, la Etapa 1 lo vuelve a descargar sola.
 # ═══════════════════════════════════════════════════════════════
 import os, re, json, shutil
-from gottalent import nui
+import gradio as gr
 
 # ── Rutas (usa las del notebook si existen; si no, las de siempre) ──
 _LM_DIR = globals().get("LOCAL_MODELS_DIR") or "/kaggle/working/VideoAutomationProject/local_models"
@@ -117,7 +117,7 @@ def _disk_html():
 def _updates():
     cat, _, _ = _escanear()
     usados = _en_uso()
-    return [nui.update(choices=_choices(cat[k], usados), value=[]) for k, _, _ in _CATS]
+    return [gr.update(choices=_choices(cat[k], usados), value=[]) for k, _, _ in _CATS]
 
 def _sel_a_rutas(*sels):
     # Revalida CADA ruta contra un escaneo nuevo: solo se puede borrar lo que este escáner reconoce.
@@ -139,22 +139,22 @@ def ui_calcular(*sels):
 def ui_pedir_confirmacion(*sels):
     items = _sel_a_rutas(*sels)
     if not items:
-        return nui.update(visible=False), "ℹ️ No has marcado ningún archivo."
+        return gr.update(visible=False), "ℹ️ No has marcado ningún archivo."
     usados = _en_uso()
     lineas = [f"- `{fn}` — {_fmt(sz)}" + ("  ⚠️ **está configurado en el proyecto activo**" if fn in usados else "")
               for _, fn, sz in items]
     md = ("### ¿Eliminar definitivamente?\n" + "\n".join(lineas) +
           f"\n\n**Total a liberar: {_fmt(sum(i[2] for i in items))}.** Esta acción no se puede deshacer "
           "(para volver a tenerlos habría que descargarlos de nuevo, y eso requiere internet activado).")
-    return nui.update(visible=True), md
+    return gr.update(visible=True), md
 
 def ui_cancelar():
-    return nui.update(visible=False), "Cancelado. No se borró nada."
+    return gr.update(visible=False), "Cancelado. No se borró nada."
 
 def ui_borrar(*sels):
     items = _sel_a_rutas(*sels)
     if not items:
-        return ("ℹ️ No había nada válido que borrar.", _disk_html(), nui.update(visible=False), "", *_updates())
+        return ("ℹ️ No había nada válido que borrar.", _disk_html(), gr.update(visible=False), "", *_updates())
     antes = _free("/kaggle/working")
     res, liberado = [], 0
     for rel, fn, sz in items:
@@ -178,7 +178,7 @@ def ui_borrar(*sels):
         log("[LIMPIADOR QWEN-IMAGE] " + " | ".join(r for r in res if r))
     except Exception:
         pass
-    return ("\n".join(res), _disk_html(), nui.update(visible=False), "", *_updates())
+    return ("\n".join(res), _disk_html(), gr.update(visible=False), "", *_updates())
 
 def ui_refrescar():
     return (_disk_html(), *_updates(), "Nada marcado.")
@@ -187,28 +187,28 @@ def ui_refrescar():
 _cat0, _, _ = _escanear()
 _usados0 = _en_uso()
 
-with nui.Blocks(title="🧹 Limpiador Qwen-Image") as demo_clean:
-    nui.Markdown("## 🧹 Limpiador de modelos Qwen-Image\n"
+with gr.Blocks(title="🧹 Limpiador Qwen-Image") as demo_clean:
+    gr.Markdown("## 🧹 Limpiador de modelos Qwen-Image\n"
                 "Marca los modelos que quieras eliminar. **Tú decides**: nada se borra hasta que confirmes.")
-    disco_html = nui.HTML(_disk_html())
-    btn_ref = nui.Button("🔄 Refrescar lista y espacio", variant="secondary")
+    disco_html = gr.HTML(_disk_html())
+    btn_ref = gr.Button("🔄 Refrescar lista y espacio", variant="secondary")
 
     grupos = []
     for k, titulo, desc in _CATS:
-        with nui.Group():
-            nui.Markdown(f"**{titulo}** — {desc}")
-            cg = nui.CheckboxGroup(choices=_choices(_cat0[k], _usados0), value=[], label="",
+        with gr.Group():
+            gr.Markdown(f"**{titulo}** — {desc}")
+            cg = gr.CheckboxGroup(choices=_choices(_cat0[k], _usados0), value=[], label="",
                                   show_label=False)
         grupos.append(cg)
 
-    calc_md = nui.Markdown("Nada marcado.")
-    btn_borrar = nui.Button("🗑️ Eliminar los marcados…", variant="stop")
-    with nui.Group(visible=False) as confirm_box:
-        confirm_md = nui.Markdown("")
-        with nui.Row():
-            btn_si = nui.Button("✅ Sí, eliminar definitivamente", variant="stop")
-            btn_no = nui.Button("↩️ Cancelar", variant="secondary")
-    resultado = nui.Textbox(label="Resultado", interactive=False, lines=8)
+    calc_md = gr.Markdown("Nada marcado.")
+    btn_borrar = gr.Button("🗑️ Eliminar los marcados…", variant="stop")
+    with gr.Group(visible=False) as confirm_box:
+        confirm_md = gr.Markdown("")
+        with gr.Row():
+            btn_si = gr.Button("✅ Sí, eliminar definitivamente", variant="stop")
+            btn_no = gr.Button("↩️ Cancelar", variant="secondary")
+    resultado = gr.Textbox(label="Resultado", interactive=False, lines=8)
 
     for cg in grupos:
         cg.change(ui_calcular, grupos, [calc_md])
@@ -217,4 +217,4 @@ with nui.Blocks(title="🧹 Limpiador Qwen-Image") as demo_clean:
     btn_si.click(ui_borrar, grupos, [resultado, disco_html, confirm_box, confirm_md] + grupos)
     btn_ref.click(ui_refrescar, [], [disco_html] + grupos + [calc_md])
 
-demo_clean.launch()
+demo_clean.queue().launch(share=True, prevent_thread_lock=True, show_error=True)

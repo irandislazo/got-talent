@@ -12,10 +12,10 @@
 # - Cada video se puede ver y descargar desde la UI.
 # - NO usa GPU, NO usa torch, NO depende de ninguna otra celda: solo lee
 #   archivos en disco (y ffprobe, opcional, para la duración).
-# - Se puede dejar abierta junto a la UI principal.
+# - NO cierra otros servidores Gradio: se puede dejar abierta junto a la UI principal.
 # ═══════════════════════════════════════════════════════════════
 import os, json, glob, time, subprocess
-from gottalent import nui
+import gradio as gr
 
 # ── Rutas (se detectan solas; cambia _VV_ROOT_FORZADO si usas otra) ──
 _VV_ROOT_FORZADO = ""   # ej: "/kaggle/working/VideoAutomationProject"
@@ -148,31 +148,31 @@ def _vv_refrescar(sel):
     ch = _vv_choices()
     vals = [v for _l, v in ch]
     val = sel if sel in vals else _vv_default(ch)
-    return [nui.update(choices=ch, value=val)] + _vv_cargar(val)
+    return [gr.update(choices=ch, value=val)] + _vv_cargar(val)
 
 
 _ch0 = _vv_choices()
 _v0 = _vv_default(_ch0)
 
-with nui.Blocks(title="🎬 Videos terminados") as demo_visor:
-    nui.Markdown("## 🎬 Videos terminados\n"
+with gr.Blocks(title="🎬 Videos terminados") as demo_visor:
+    gr.Markdown("## 🎬 Videos terminados\n"
                 "Solo los videos **finales** de cada etapa (sin fragmentos ni clips en proceso). "
                 "No usa GPU: puedes verlos y descargarlos sin gastar horas.")
-    with nui.Row():
-        dd_video = nui.Dropdown(choices=_ch0, value=_v0, label="Video (⭐ = el que estás trabajando)", scale=5)
-        btn_ref = nui.Button("🔄 Refrescar", scale=1)
-    resumen = nui.Markdown("")
+    with gr.Row():
+        dd_video = gr.Dropdown(choices=_ch0, value=_v0, label="Video (⭐ = el que estás trabajando)", scale=5)
+        btn_ref = gr.Button("🔄 Refrescar", scale=1)
+    resumen = gr.Markdown("")
 
     _comps = []   # orden: video, archivo, info × 4
     for _key, _titulo in (("etapa2", _VV_ETAPAS[0][1]), ("etapa3", _VV_ETAPAS[1][1]),
                           ("etapa4", _VV_ETAPAS[2][1]), ("final", "🏆 VIDEO FINAL (todas las etapas unidas)")):
-        with nui.Accordion(_titulo, open=(_key in ("etapa3", "final"))):
-            with nui.Row():
-                with nui.Column(scale=3):
-                    v = nui.Video(label=_titulo, interactive=False, height=360)
-                with nui.Column(scale=2):
-                    inf = nui.Markdown("")
-                    fl = nui.File(label="⬇️ Descargar", interactive=False)
+        with gr.Accordion(_titulo, open=(_key in ("etapa3", "final"))):
+            with gr.Row():
+                with gr.Column(scale=3):
+                    v = gr.Video(label=_titulo, interactive=False, height=360)
+                with gr.Column(scale=2):
+                    inf = gr.Markdown("")
+                    fl = gr.File(label="⬇️ Descargar", interactive=False)
             _comps += [v, fl, inf]
 
     _outs_cargar = [resumen] + _comps
@@ -180,4 +180,5 @@ with nui.Blocks(title="🎬 Videos terminados") as demo_visor:
     btn_ref.click(_vv_refrescar, [dd_video], [dd_video] + _outs_cargar)
     demo_visor.load(_vv_refrescar, [dd_video], [dd_video] + _outs_cargar)
 
-demo_visor.launch()
+demo_visor.queue().launch(share=True, prevent_thread_lock=True, show_error=True,
+                          allowed_paths=[_VV_ROOT])

@@ -24,7 +24,7 @@ def _write_progress(data: dict):
     except: pass
 
 def get_ltx_progress() -> dict:
-    """Llamada por el timer de la UI para actualizar la UI."""
+    """Llamada por el timer de Gradio para actualizar la UI."""
     try:
         import json as _j
         if os.path.exists(LTX_PROGRESS_FILE):
@@ -41,7 +41,7 @@ def calc_num_frames(target_s, fps=24):
 
 # ── FIX LIPSYNC (v7): compatibilidad de huggingface_hub SOLO para el subproceso LTX ──
 # Síntoma en el log:  ImportError: cannot import name 'is_offline_mode' from 'huggingface_hub'
-# Causa: la Celda 17 deja huggingface_hub<1.0 pero el transformers
+# Causa: la Celda 17 deja huggingface_hub<1.0 (lo necesita gradio) pero el transformers
 #        instalado exige huggingface_hub>=1.0 → el subproceso LTX moría en 7 s y el
 #        pipeline caía EN SILENCIO al clip estático.
 # Solución: NO se toca el kernel. Se instala huggingface_hub>=1.0 en una carpeta aparte

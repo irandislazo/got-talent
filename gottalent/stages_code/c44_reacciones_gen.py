@@ -156,84 +156,84 @@ def _rg_estilo(tpl):
     except Exception: return "Got Talent"
 
 def build_reacciones_gen_ui(tpl_dd, tick_e3=None):
-    """Se llama dentro del nui.Blocks (pestaña Etapa 3). Crea componentes pequeños y cablea sus eventos."""
-    with nui.Accordion("😮 Reacciones de jueces — generar con LTX (alternativa a subirlas)", open=False):
-        nui.Markdown("Genera clips 5 s por juez; se guardan en la plantilla igual que los subidos y el timeline los usa sin cambios. "
+    """Se llama dentro del gr.Blocks (pestaña Etapa 3). Crea componentes pequeños y cablea sus eventos."""
+    with gr.Accordion("😮 Reacciones de jueces — generar con LTX (alternativa a subirlas)", open=False):
+        gr.Markdown("Genera clips 5 s por juez; se guardan en la plantilla igual que los subidos y el timeline los usa sin cambios. "
                     "Cada tanda **reemplaza** los clips «gen_» anteriores de ese juez/tipo (los que subiste no se tocan).")
-        with nui.Row():
-            d_res = nui.Dropdown(label="📐 Resolución reacciones", choices=list(LTX_RES_CHOICES) + [r for r in ("768p", "1080p") if r not in LTX_RES_CHOICES], value=LTX_UI_CFG["far_res"])
-            d_asp = nui.Dropdown(label="📏 Aspect ratio (reacciones)", choices=LTX_ASPECT_CHOICES, value=LTX_UI_CFG["far_aspect"],
+        with gr.Row():
+            d_res = gr.Dropdown(label="📐 Resolución reacciones", choices=list(LTX_RES_CHOICES) + [r for r in ("768p", "1080p") if r not in LTX_RES_CHOICES], value=LTX_UI_CFG["far_res"])
+            d_asp = gr.Dropdown(label="📏 Aspect ratio (reacciones)", choices=LTX_ASPECT_CHOICES, value=LTX_UI_CFG["far_aspect"],
                                 info="Auto sigue la imagen de referencia. Solo aplica si eliges 1080p/768p/720p/540p/480p.")
-            d_dur = nui.Dropdown(label="⏱️ Duración de cada reacción", choices=["2s", "3s", "5s"], value=f"{int(LTX_UI_CFG['far_dur'])}s")
+            d_dur = gr.Dropdown(label="⏱️ Duración de cada reacción", choices=["2s", "3s", "5s"], value=f"{int(LTX_UI_CFG['far_dur'])}s")
         _RG_CFG.update(res=d_res.value, aspect=d_asp.value, dur=d_dur.value)
         d_res.change(lambda v: _RG_CFG.update(res=v), [d_res], [])
         d_asp.change(lambda v: _RG_CFG.update(aspect=v), [d_asp], [])
         d_dur.change(lambda v: _RG_CFG.update(dur=v), [d_dur], [])
-        modo = nui.Radio(["Got Talent", "La Voz"], value="Got Talent", label="Tipo de plantilla (se ajusta solo al elegirla)")
-        tick = nui.State(0)
+        modo = gr.Radio(["Got Talent", "La Voz"], value="Got Talent", label="Tipo de plantilla (se ajusta solo al elegirla)")
+        tick = gr.State(0)
         # ── Got Talent ──
-        with nui.Group(visible=True) as g_gt:
-            n_gt = nui.Slider(2, 12, value=6, step=2, label="Reacciones por juez (mitad en 1ª mitad, mitad en 2ª)")
+        with gr.Group(visible=True) as g_gt:
+            n_gt = gr.Slider(2, 12, value=6, step=2, label="Reacciones por juez (mitad en 1ª mitad, mitad en 2ª)")
             gt_img, gt_pr = [], []
-            with nui.Row():
+            with gr.Row():
                 for j in range(1, 5):
-                    with nui.Column(min_width=120):
-                        gt_img.append(nui.Image(label=f"Juez {j}", type="filepath", height=110, sources=["upload"]))
-                        gt_pr.append(nui.Textbox(value=RG_PROMPT_GT, lines=3, max_lines=3, show_label=False, container=False))
-            with nui.Row():
-                gt_b = [nui.Button(f"▶️ J{j}", size="sm") for j in range(1, 5)]
-                gt_all = nui.Button("🚀 Generar todos (Got Talent)", variant="primary", size="sm")
+                    with gr.Column(min_width=120):
+                        gt_img.append(gr.Image(label=f"Juez {j}", type="filepath", height=110, sources=["upload"]))
+                        gt_pr.append(gr.Textbox(value=RG_PROMPT_GT, lines=3, max_lines=3, show_label=False, container=False))
+            with gr.Row():
+                gt_b = [gr.Button(f"▶️ J{j}", size="sm") for j in range(1, 5)]
+                gt_all = gr.Button("🚀 Generar todos (Got Talent)", variant="primary", size="sm")
         # ── La Voz ──
-        with nui.Group(visible=False) as g_lv:
-            with nui.Row():
-                n_a = nui.Slider(1, 8, value=3, step=1, label="Antes de girarse / juez")
-                n_g = nui.Slider(1, 8, value=4, step=1, label="Girándose / juez")
-                n_d = nui.Slider(1, 8, value=3, step=1, label="Ya girado / juez")
+        with gr.Group(visible=False) as g_lv:
+            with gr.Row():
+                n_a = gr.Slider(1, 8, value=3, step=1, label="Antes de girarse / juez")
+                n_g = gr.Slider(1, 8, value=4, step=1, label="Girándose / juez")
+                n_d = gr.Slider(1, 8, value=3, step=1, label="Ya girado / juez")
             lv_ia, lv_id, lv_pa, lv_pg, lv_pd = [], [], [], [], []
-            with nui.Row():
+            with gr.Row():
                 for j in range(1, 5):
-                    with nui.Column(min_width=140):
-                        nui.Markdown(f"**Juez {j}**")
-                        with nui.Row():
-                            lv_ia.append(nui.Image(label="Antes", type="filepath", height=90, sources=["upload"]))
-                            lv_id.append(nui.Image(label="Girado", type="filepath", height=90, sources=["upload"]))
-                        lv_pa.append(nui.Textbox(value=RG_PROMPT_LV_ANTES, lines=2, max_lines=2, label="Prompt antes", container=True))
-                        lv_pg.append(nui.Textbox(value=RG_PROMPT_LV_GIRANDO, lines=2, max_lines=2, label="Prompt girando"))
-                        lv_pd.append(nui.Textbox(value=RG_PROMPT_LV_GIRADO, lines=2, max_lines=2, label="Prompt girado"))
-            with nui.Row():
-                lv_b = [nui.Button(f"▶️ J{j}", size="sm") for j in range(1, 5)]
-                lv_all = nui.Button("🚀 Generar todos (La Voz)", variant="primary", size="sm")
-        status = nui.Textbox(label="Estado reacciones generadas", interactive=False, lines=2)
+                    with gr.Column(min_width=140):
+                        gr.Markdown(f"**Juez {j}**")
+                        with gr.Row():
+                            lv_ia.append(gr.Image(label="Antes", type="filepath", height=90, sources=["upload"]))
+                            lv_id.append(gr.Image(label="Girado", type="filepath", height=90, sources=["upload"]))
+                        lv_pa.append(gr.Textbox(value=RG_PROMPT_LV_ANTES, lines=2, max_lines=2, label="Prompt antes", container=True))
+                        lv_pg.append(gr.Textbox(value=RG_PROMPT_LV_GIRANDO, lines=2, max_lines=2, label="Prompt girando"))
+                        lv_pd.append(gr.Textbox(value=RG_PROMPT_LV_GIRADO, lines=2, max_lines=2, label="Prompt girado"))
+            with gr.Row():
+                lv_b = [gr.Button(f"▶️ J{j}", size="sm") for j in range(1, 5)]
+                lv_all = gr.Button("🚀 Generar todos (La Voz)", variant="primary", size="sm")
+        status = gr.Textbox(label="Estado reacciones generadas", interactive=False, lines=2)
 
         # ── Lista: ver / regenerar uno o varios ──
-        nui.Markdown("**Clips generados** — marca varios y regenera, o usa 🔄 en cada uno.")
-        btn_ref = nui.Button("🔄 Actualizar lista", size="sm")
-        sel = nui.CheckboxGroup(label="Seleccionados", choices=[], value=[])
-        with nui.Row():
-            b_sel = nui.Button("🔁 Regenerar seleccionados", size="sm", variant="secondary")
-            b_selall = nui.Button("☑️ Marcar todos", size="sm")
+        gr.Markdown("**Clips generados** — marca varios y regenera, o usa 🔄 en cada uno.")
+        btn_ref = gr.Button("🔄 Actualizar lista", size="sm")
+        sel = gr.CheckboxGroup(label="Seleccionados", choices=[], value=[])
+        with gr.Row():
+            b_sel = gr.Button("🔁 Regenerar seleccionados", size="sm", variant="secondary")
+            b_selall = gr.Button("☑️ Marcar todos", size="sm")
 
-        @nui.render(inputs=[tick, tpl_dd])
+        @gr.render(inputs=[tick, tpl_dd])
         def _panel(_t, tpl):
             rows = _rg_list(tpl)
-            if not rows: nui.Markdown("_Aún no hay reacciones generadas._"); return
+            if not rows: gr.Markdown("_Aún no hay reacciones generadas._"); return
             for k in range(0, len(rows), 4):
-                with nui.Row():
+                with gr.Row():
                     for c in rows[k:k + 4]:
-                        with nui.Column(min_width=150):
-                            nui.Video(value=c["path"], height=100, interactive=False, show_label=False)
-                            nui.Markdown(f"J{c['juez']} · {_RG_LBL.get(c['tipo'], c['tipo'])} · {os.path.basename(c['path'])[-9:-4]}")
-                            b = nui.Button("🔄", size="sm")
+                        with gr.Column(min_width=150):
+                            gr.Video(value=c["path"], height=100, interactive=False, show_label=False)
+                            gr.Markdown(f"J{c['juez']} · {_RG_LBL.get(c['tipo'], c['tipo'])} · {os.path.basename(c['path'])[-9:-4]}")
+                            b = gr.Button("🔄", size="sm")
                             b.click(lambda t, _p=c["path"]: _rg_regen(t, [_p]), [tpl_dd], [status])
 
         def _choices(tpl):
             ch = [(f"J{c['juez']} {_RG_LBL.get(c['tipo'], '')} {os.path.basename(c['path'])[-9:-4]}", c["path"]) for c in _rg_list(tpl)]
-            return nui.update(choices=ch, value=[])
+            return gr.update(choices=ch, value=[])
         def _bump_(n): return (n or 0) + 1
 
         # eventos
         tpl_dd.change(lambda t: _rg_estilo(t), [tpl_dd], [modo])
-        modo.change(lambda m: (nui.update(visible=m == "Got Talent"), nui.update(visible=m == "La Voz")), [modo], [g_gt, g_lv])
+        modo.change(lambda m: (gr.update(visible=m == "Got Talent"), gr.update(visible=m == "La Voz")), [modo], [g_gt, g_lv])
         tail = lambda ev: ev.then(_bump_, [tick], [tick]).then(_choices, [tpl_dd], [sel])
 
         def _gt(tpl, n, *a, juezes):
@@ -257,4 +257,4 @@ def build_reacciones_gen_ui(tpl_dd, tick_e3=None):
 
         btn_ref.click(_bump_, [tick], [tick]).then(_choices, [tpl_dd], [sel])
         b_sel.click(lambda t, s: _rg_regen(t, s or []), [tpl_dd, sel], [status])
-        b_selall.click(lambda t: nui.update(value=[c["path"] for c in _rg_list(t)]), [tpl_dd], [sel])
+        b_selall.click(lambda t: gr.update(value=[c["path"] for c in _rg_list(t)]), [tpl_dd], [sel])

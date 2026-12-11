@@ -40,7 +40,7 @@ C = ""
 
 sh("apt-get update -y > /dev/null 2>&1")
 sh("apt-get install -y git cmake ninja-build ffmpeg libsndfile1 sox > /dev/null 2>&1")
-sh(f"pip install -q {C} openai edge-tts ipywidgets psutil kaggle")
+sh(f"pip install -q {C} openai edge-tts gradio psutil kaggle")
 sh(f"pip install -q {C} faster-whisper ctranslate2>=4.5.0 \'av==18.1.0\'")
 sh("pip install -q 'pyannote.audio>=4.0.1' torchcodec")
 sh(f"pip install -q {C} pandas>=2.2.3 nltk omegaconf>=2.3.0")
@@ -270,6 +270,9 @@ if os.path.exists(qwentts_bin):
 else:
     print("qwen-tts no disponible.")
 
+# ── FIX CRÍTICO: Restaurar Gradio tras qwen-tts-compat ──
+sh("pip install -q --force-reinstall 'gradio>=6.0.0,<7.0.0'")
+print("✅ Gradio reinstalado correctamente")
 
 print("\n✅ CELDA 1 COMPLETADA (stack TTS fijado y sin mezclar Transformers 4.x/5.x).")
 print("   Qwen3-TTS Python quedará aislado en /tmp/qwen3_tts_env")

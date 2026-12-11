@@ -26,6 +26,16 @@ out = subprocess.run("ps aux | grep -E 'run_ltx25|qwen3_tts_worker|hf_transfer|h
                      shell=True, capture_output=True, text=True).stdout
 print(out.strip() or "ninguno")
 
+hdr("GRADIO / TÚNEL")
+print("gradio:", md.version("gradio"))
+frpc = glob.glob(os.path.expanduser("~/.cache/huggingface/gradio/frpc/*")) + glob.glob("/usr/local/lib/python3*/dist-packages/gradio/frpc_*")
+print("frpc (túnel share=True):", frpc or "NO descargado todavía")
+for host in ["huggingface.co", "api.gradio.app", "cdn-media.huggingface.co"]:
+    try:
+        socket.create_connection((host, 443), timeout=5).close(); print(f"✅ {host}")
+    except Exception as e:
+        print(f"❌ {host}: {e}")
+
 hdr("LOG")
 lg = glob.glob("/kaggle/working/**/run.log", recursive=True)
 for f in lg[:3]:

@@ -295,7 +295,7 @@ class _H3ImageBackend:
                    H3I_EXAMPLES_DIR=os.path.join(H3I_MODELS, "examples"), H3I_TEXT_ENCODER=H3I_TEXT_ENCODER,
                    PYTHONUNBUFFERED="1", PYTHONWARNINGS="ignore", TQDM_DISABLE="1", HF_HUB_ENABLE_HF_TRANSFER="0",
                    PYTORCH_CUDA_ALLOC_CONF="expandable_segments:True", TOKENIZERS_PARALLELISM="false",
-                   )
+                   GRADIO_ANALYTICS_ENABLED="False")
         os.makedirs(H3I_OUT, exist_ok=True)
         self._ready.clear()
         while not self._done.empty(): self._done.get_nowait()

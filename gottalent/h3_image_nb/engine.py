@@ -49,6 +49,7 @@ TE_PATHS = {"fast": ("P-H3-Image-Qwen3-VL-4B", "P-H3-Image-Qwen3-VL-4B_int8_conv
             "full": ("Qwen3-VL-32B-Instruct", "qwen3vl-32B-MiniMax-H3-Q4_K_M.gguf")}
 SERVER_PORT = 7860
 os.makedirs(OUTPUT_DIR, exist_ok=True)
+os.environ.setdefault("GRADIO_TEMP_DIR", os.path.join(OUTPUT_DIR, ".gradio_cache"))
 if WAN2GP_DIR not in sys.path:
     sys.path.insert(0, WAN2GP_DIR)
 os.chdir(WAN2GP_DIR)
@@ -57,6 +58,8 @@ import numpy as np
 import psutil
 import torch
 from PIL import Image
+
+import gradio as gr
 
 
 def _gb(n):
@@ -1303,7 +1306,7 @@ def total_seconds(w, h, images, attention, speed=DEFAULT_SPEED):
     return 1 + prompt + 6 * len(images) + steps * step_seconds(rows, attention_speedup(attention)) * (1.05 if lora else 1.0) + decode_and_save
 
 
-# ==== Live progress ====
+# ==== Live progress (also polled by the page over plain HTTP, which survives tunnels dropping Gradio's event stream) ====
 PROGRESS = {"active": False, "fraction": 0.0, "text": "", "started": 0.0, "finished": 0.0, "video": None, "message": "", "final_n": 0}
 
 
@@ -1442,7 +1445,7 @@ def run_generation(kwargs, steps):
 
 
 def on_main_gpu(fn):
-    """CUDA's current device is per thread: worker threads start on GPU 0. Run handlers with GPU 1 current, the device
+    """CUDA's current device is per thread: Gradio workers start on GPU 0. Run handlers with GPU 1 current, the device
     the sampler, text encoder and VAE use for "cuda"."""
     @functools.wraps(fn)
     def wrapped(*args, **kwargs):
@@ -1568,6 +1571,14 @@ def start_generation(*args):
             "Reloading the page or a dropped connection does not stop the job.")
 
 
+def deliver_result():
+    if JOB["running"]:
+        return gr.skip(), f"⏳ {PROGRESS['text'] or 'Working...'}"
+    if not JOB["done"]:
+        return gr.skip(), JOB["status"]
+    return JOB["image"], JOB["status"]
+
+
 def stop_generation():
     if not JOB["running"]:
         return "Nothing is running."
@@ -1620,7 +1631,7 @@ def ensure_examples():
 
 
 def official_example_rows():
-    """Rows for examples: [prompt, size, edit mode, picture 1-4, seed, speed]."""
+    """Rows for gr.Examples: [prompt, size, edit mode, picture 1-4, seed, speed]."""
     paths = {f: os.path.join(EXAMPLES_DIR, f) for f in EXAMPLE_FILES}
     if not all(os.path.exists(p) for p in paths.values()):
         return [], []

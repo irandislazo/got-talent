@@ -9,7 +9,7 @@
 # - No modifica ninguna celda del proyecto. Funciones con prefijo _ip_ / ip_.
 # ═══════════════════════════════════════════════════════════════
 import os, re, json, time, shutil, zipfile
-from gottalent import nui
+import gradio as gr
 
 _IP_OUT   = globals().get("OUTPUT_DIR") or "/kaggle/working/VideoAutomationProject"
 _IP_VID   = os.path.realpath(globals().get("VIDEOS_DIR") or f"{_IP_OUT}/videos")
@@ -150,7 +150,7 @@ def _ip_copiar(fsrc, dst):
     with open(dst, "wb") as o:
         shutil.copyfileobj(fsrc, o, 8 * 1024 * 1024)
 
-def ip_importar(upload, sel, manual, reemplazar, restaurar_voz, activar, progress=nui.Progress()):
+def ip_importar(upload, sel, manual, reemplazar, restaurar_voz, activar, progress=gr.Progress()):
     h = None
     stage = None
     try:
@@ -310,29 +310,29 @@ def ip_importar(upload, sel, manual, reemplazar, restaurar_voz, activar, progres
             shutil.rmtree(stage, ignore_errors=True)
 
 def ip_refrescar():
-    return nui.update(choices=_ip_escanear(), value=None)
+    return gr.update(choices=_ip_escanear(), value=None)
 
-with nui.Blocks(title="📥 Importar video") as demo_importar:
-    nui.Markdown("## 📥 Importar un video exportado desde otra cuenta\n"
+with gr.Blocks(title="📥 Importar video") as demo_importar:
+    gr.Markdown("## 📥 Importar un video exportado desde otra cuenta\n"
                 "Elige **una** de las tres formas de indicar el origen (si hay varias, manda: subida → ruta escrita → lista).")
-    with nui.Row():
-        dd_origen = nui.Dropdown(choices=_ip_escanear(), value=None, allow_custom_value=True, scale=4,
+    with gr.Row():
+        dd_origen = gr.Dropdown(choices=_ip_escanear(), value=None, allow_custom_value=True, scale=4,
                                 label="Detectado en /kaggle/input y rutas habituales (.zip o carpeta)")
-        btn_buscar = nui.Button("🔄 Buscar de nuevo", scale=1)
-    tb_manual = nui.Textbox(label="…o escribe la ruta de un .zip o de una carpeta", placeholder="/kaggle/input/mi-dataset/...")
-    f_subida = nui.File(label="…o sube aquí el .zip (para archivos muy grandes es más rápido usar un Dataset)",
+        btn_buscar = gr.Button("🔄 Buscar de nuevo", scale=1)
+    tb_manual = gr.Textbox(label="…o escribe la ruta de un .zip o de una carpeta", placeholder="/kaggle/input/mi-dataset/...")
+    f_subida = gr.File(label="…o sube aquí el .zip (para archivos muy grandes es más rápido usar un Dataset)",
                        file_types=[".zip"], type="filepath")
-    with nui.Row():
-        chk_reemp = nui.Checkbox(value=False, label="Reemplazar si ya existe un video con ese nombre (borra el existente)")
-        chk_voz = nui.Checkbox(value=True, label="Restaurar voz del concursante (sobrescribe la actual)")
-        chk_act = nui.Checkbox(value=True, label="Dejarlo como video activo")
-    with nui.Row():
-        btn_ver = nui.Button("🔍 Ver qué contiene", variant="secondary")
-        btn_imp = nui.Button("📥 Importar", variant="primary")
-    salida = nui.Textbox(label="Resultado", interactive=False, lines=14)
+    with gr.Row():
+        chk_reemp = gr.Checkbox(value=False, label="Reemplazar si ya existe un video con ese nombre (borra el existente)")
+        chk_voz = gr.Checkbox(value=True, label="Restaurar voz del concursante (sobrescribe la actual)")
+        chk_act = gr.Checkbox(value=True, label="Dejarlo como video activo")
+    with gr.Row():
+        btn_ver = gr.Button("🔍 Ver qué contiene", variant="secondary")
+        btn_imp = gr.Button("📥 Importar", variant="primary")
+    salida = gr.Textbox(label="Resultado", interactive=False, lines=14)
 
     btn_buscar.click(ip_refrescar, [], [dd_origen])
     btn_ver.click(ip_inspeccionar, [f_subida, dd_origen, tb_manual], [salida])
     btn_imp.click(ip_importar, [f_subida, dd_origen, tb_manual, chk_reemp, chk_voz, chk_act], [salida])
 
-demo_importar.launch()
+demo_importar.queue().launch(share=True, prevent_thread_lock=True, show_error=True)
