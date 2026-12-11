@@ -702,6 +702,35 @@ _patch_audio_readers()
 qwen3_tts = Qwen3TTSEngine()
 _QWEN_TTS_PY_AVAILABLE = bool(qwen3_tts.available)
 log(f"[TTS] Engine disponible: {_QWEN_TTS_PY_AVAILABLE}")
+
+
+def liberar_vram_qwen_tts(motivo: str = "") -> None:
+    """FIX OOM: LTX-2.5 / H3-Image usan las 2 T4 enteras (INT8 + tensor-parallel).
+    Si el worker de Qwen3-TTS sigue vivo (p. ej. tras la preview de clonación) retiene ~5 GB en GPU 0
+    y el motor revienta al cargar. Se cierra el worker (se relanza solo en la próxima síntesis, igual que
+    tras el PASO 2 del pipeline de diálogos). Si no hay worker vivo no hace nada. Nunca lanza excepción."""
+    eng = globals().get("qwen3_tts")
+    try:
+        w = getattr(eng, "_worker", None)
+        p = getattr(w, "process", None)
+        if p is not None and p.poll() is None:
+            log(f"[GPU] Libero Qwen3-TTS de la GPU{(' → ' + motivo) if motivo else ''} (se recarga solo al sintetizar).")
+            eng.unload()
+    except Exception as e:
+        log(f"[GPU] ⚠ No se pudo descargar Qwen3-TTS: {e}")
+    # Workers huérfanos (instancias previas de la celda 6 relanzada) que siguen ocupando VRAM.
+    try:
+        import psutil
+        cur = getattr(getattr(getattr(eng, "_worker", None), "process", None), "pid", None)
+        for pr in psutil.process_iter(["pid", "cmdline"]):
+            try:
+                if pr.info["pid"] != cur and any(QWEN_TTS_WORKER in a for a in (pr.info["cmdline"] or [])):
+                    log(f"[GPU] Cierro worker Qwen huérfano (pid {pr.info['pid']}).")
+                    pr.kill(); pr.wait(timeout=10)      # esperar a que el driver suelte la VRAM
+            except Exception:
+                pass
+    except Exception:
+        pass
 if _QWEN_TTS_PY_AVAILABLE:
     qwen3_tts.report_cache_usage()
 
@@ -752,6 +781,7 @@ def get_juez_ref_text(plantilla_slug: str, juez_id: int) -> str:
 # a LTX / Qwen. Nunca lanza excepción: si falla devuelve ("", "").
 # ---------------------------------------------------------------
 WHISPER_MODEL_SIZE = "small"
+_WHISPER_CUDA_OK = None   # None=sin probar · True=GPU OK · False=usar CPU (falta libcublas.so.12)
 
 def transcribe_audio_file(wav_path: str, out_txt_path: Optional[str] = None,
                           language: Optional[str] = None) -> Tuple[str, str]:
@@ -774,18 +804,26 @@ def transcribe_audio_file(wav_path: str, out_txt_path: Optional[str] = None,
             raise RuntimeError(f"ffmpeg: {(r.stderr or '')[-500:]}")
         audio, _sr = sf.read(tmp16, dtype="float32")
 
-        try:
-            if torch.cuda.is_available():
-                model = WhisperModel(WHISPER_MODEL_SIZE, device="cuda", compute_type="float16")
-            else:
-                raise RuntimeError("sin CUDA")
-        except Exception as e_gpu:
-            log(f"[Transcriber] Whisper en CPU ({e_gpu})")
-            model = WhisperModel(WHISPER_MODEL_SIZE, device="cpu", compute_type="int8")
+        def _whisper(device, compute_type):
+            m = WhisperModel(WHISPER_MODEL_SIZE, device=device, compute_type=compute_type)
+            segs, inf = m.transcribe(audio, language=language, beam_size=5, vad_filter=True)
+            txt = " ".join(seg.text.strip() for seg in segs).strip()   # aquí se cargan cuBLAS/cuDNN
+            return m, txt, inf
 
-        segments, info = model.transcribe(
-            audio, language=language, beam_size=5, vad_filter=True)
-        texto = " ".join(seg.text.strip() for seg in segments).strip()
+        global _WHISPER_CUDA_OK
+        texto = info = None
+        if torch.cuda.is_available() and _WHISPER_CUDA_OK is not False:
+            try:
+                model, texto, info = _whisper("cuda", "float16")
+                _WHISPER_CUDA_OK = True
+            except Exception as e_gpu:
+                # FIX: ctranslate2 pide libcublas.so.12 (CUDA 12) y el entorno trae CUDA 13 → CPU.
+                _WHISPER_CUDA_OK = False
+                log(f"[Transcriber] Whisper GPU no disponible ({str(e_gpu)[:160]}) → uso CPU int8 el resto de la sesión.")
+                model = None
+                gc.collect()
+        if texto is None:
+            model, texto, info = _whisper("cpu", "int8")
         idioma = (getattr(info, "language", None) or language or "").strip()
 
         if out_txt_path and texto:

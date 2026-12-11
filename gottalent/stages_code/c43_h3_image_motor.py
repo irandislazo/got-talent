@@ -275,6 +275,8 @@ class _H3ImageBackend:
     def _start(self, _heal=3):
         h3img_prepare()
         self._tail.clear()
+        try: liberar_vram_qwen_tts('cargar H3-Image')                  # FIX OOM: Qwen3-TTS retenía ~5 GB en GPU 0
+        except Exception: pass
         try: _LTX25NB.shutdown()                                     # las 2 T4 son de un solo motor a la vez
         except Exception: pass
         for p in psutil.process_iter(["pid", "cmdline"]):
@@ -386,6 +388,15 @@ if not getattr(_LTXRouter._cur, "_h3_wrapped", False):
         return _h3_prev_cur(self)
     _h3_safe_cur._h3_wrapped = True
     _LTXRouter._cur = _h3_safe_cur
+
+if not getattr(_LTXRouter.generate, "_qwen_free_wrapped", False):
+    _qf_prev_generate = _LTXRouter.generate
+    def _qf_generate(self, *a, **k):
+        try: liberar_vram_qwen_tts("clip LTX")
+        except Exception: pass
+        return _qf_prev_generate(self, *a, **k)
+    _qf_generate._qwen_free_wrapped = True
+    _LTXRouter.generate = _qf_generate
 
 def _h3_edit_prompt(prompt, n_refs):
     """H3-Image edita con instrucciones que nombran las fotos como <Picture N> y dicen qué se conserva (guía del notebook).

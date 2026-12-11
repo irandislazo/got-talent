@@ -348,6 +348,8 @@ class _LTX25NBBackend:
     def _start(self, _heal=3):
         ltx25nb_prepare()
         self._tail.clear()
+        try: liberar_vram_qwen_tts('cargar LTX-2.5')                  # FIX OOM: Qwen3-TTS retenía ~5 GB en GPU 0
+        except Exception: pass
         for p in psutil.process_iter(["pid", "cmdline"]):           # restos de una sesión anterior
             try:
                 if any("run_ltx25nb_worker.py" in a for a in (p.info["cmdline"] or [])): p.kill()
