@@ -1,7 +1,7 @@
 # ═══════════════════════════════════════════════════════════════
 # CELDA EXTRA B: 📥 IMPORTAR UN VIDEO exportado desde otra cuenta de Kaggle
 #
-# - Acepta: un .zip (subido aquí, o detectado en /kaggle/input y otras rutas) o una CARPETA
+# - Acepta: un .zip (subido aquí, o detectado en /workspace/input y otras rutas) o una CARPETA
 #   (por ejemplo un Dataset de Kaggle donde subiste el .zip, que Kaggle descomprime solo).
 # - Restaura el video en /videos, recrea la estructura VACÍA de la plantilla si no existe aquí
 #   (nunca toca una plantilla existente) y te lista los assets que debes volver a subir.
@@ -11,7 +11,7 @@
 import os, re, json, time, shutil, zipfile
 import gradio as gr
 
-_IP_OUT   = globals().get("OUTPUT_DIR") or "/kaggle/working/VideoAutomationProject"
+_IP_OUT   = globals().get("OUTPUT_DIR") or "/workspace/VideoAutomationProject"
 _IP_VID   = os.path.realpath(globals().get("VIDEOS_DIR") or f"{_IP_OUT}/videos")
 _IP_TPL   = os.path.realpath(globals().get("PLANTILLAS_DIR") or f"{_IP_OUT}/plantillas")
 _IP_UIST  = os.path.join(_IP_OUT, "ui_state.json")
@@ -22,8 +22,8 @@ _IP_VOICE_FILES = ["contestant_ref.wav", "contestant_ref.txt", "contestant_previ
 _IP_VIDEO_SUBDIRS = ["etapa1_imagenes", "etapa2_dialogos", "etapa3_cancion", "etapa4_final",
                      "tmp", "comfy_input", "comfy_output"]
 _IP_MANIFEST = "EXPORT_MANIFEST.json"
-_IP_BUSCAR = [("/kaggle/input", 5), ("/kaggle/tmp/exportaciones", 2),
-              ("/kaggle/working/exportaciones", 2), ("/kaggle/working", 0)]
+_IP_BUSCAR = [("/workspace/input", 5), ("/workspace/tmp/exportaciones", 2),
+              ("/workspace/exportaciones", 2), ("/workspace", 0)]
 
 def _ip_fmt(n):
     return f"{n/1024**3:.2f} GB" if n >= 1024**3 else f"{n/1024**2:.1f} MB"
@@ -187,7 +187,7 @@ def ip_importar(upload, sel, manual, reemplazar, restaurar_voz, activar, progres
         total = sum(s for _, s, _ in items) or 1
         libre = shutil.disk_usage(_IP_VID).free
         if libre < total * 1.02 + 200 * 1024**2:
-            raise RuntimeError(f"Espacio insuficiente en /kaggle/working: necesitas ~{_ip_fmt(total)} y hay {_ip_fmt(libre)}.")
+            raise RuntimeError(f"Espacio insuficiente en /workspace: necesitas ~{_ip_fmt(total)} y hay {_ip_fmt(libre)}.")
 
         # ── copiar con protección de rutas ──
         hecho = 0
@@ -317,9 +317,9 @@ with gr.Blocks(title="📥 Importar video") as demo_importar:
                 "Elige **una** de las tres formas de indicar el origen (si hay varias, manda: subida → ruta escrita → lista).")
     with gr.Row():
         dd_origen = gr.Dropdown(choices=_ip_escanear(), value=None, allow_custom_value=True, scale=4,
-                                label="Detectado en /kaggle/input y rutas habituales (.zip o carpeta)")
+                                label="Detectado en /workspace/input y rutas habituales (.zip o carpeta)")
         btn_buscar = gr.Button("🔄 Buscar de nuevo", scale=1)
-    tb_manual = gr.Textbox(label="…o escribe la ruta de un .zip o de una carpeta", placeholder="/kaggle/input/mi-dataset/...")
+    tb_manual = gr.Textbox(label="…o escribe la ruta de un .zip o de una carpeta", placeholder="/workspace/input/mi-dataset/...")
     f_subida = gr.File(label="…o sube aquí el .zip (para archivos muy grandes es más rápido usar un Dataset)",
                        file_types=[".zip"], type="filepath")
     with gr.Row():

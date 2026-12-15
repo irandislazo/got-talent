@@ -1,6 +1,6 @@
 # ═══════════════════════════════════════════════════════════════
 # CELDA 3: UTILIDADES BASE + DISCO + PERSISTENCIA + DESCARGA MODELOS
-# (Kaggle-friendly, sin reventar /kaggle/working)
+# (Kaggle-friendly, sin reventar /workspace)
 # ═══════════════════════════════════════════════════════════════
 import os, re, json, time, shutil, subprocess, math, glob
 from dataclasses import dataclass, asdict
@@ -40,8 +40,8 @@ def free_gb(path: str) -> float:
     st = os.statvfs(path)
     return (st.f_bavail * st.f_frsize) / 1024**3
 
-log(f"Disco libre /kaggle/working: {free_gb('/kaggle/working'):.2f} GB")
-log(f"Disco libre /kaggle/tmp:     {free_gb('/kaggle/tmp'):.2f} GB")
+log(f"Disco libre /workspace: {free_gb('/workspace'):.2f} GB")
+log(f"Disco libre /workspace/tmp:     {free_gb('/workspace/tmp'):.2f} GB")
 
 # ---------------- Kaggle INPUT find (dataset adjunto) ----------------
 def find_in_kaggle_input(filename: str) -> str:
@@ -66,7 +66,7 @@ def hf_download_if_missing(repo_id: str, filename: str, dst_dir: str) -> str:
     if os.path.exists(out_path) and os.path.getsize(out_path) > 1024 * 1024:
         return out_path
 
-    # Si está en /kaggle/input, usarlo sin descargar:
+    # Si está en /workspace/input, usarlo sin descargar:
     k_in = find_in_kaggle_input(filename)
     if k_in:
         return k_in

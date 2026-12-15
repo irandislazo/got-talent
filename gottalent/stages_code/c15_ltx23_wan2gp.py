@@ -296,7 +296,7 @@ os.environ["MALLOC_TRIM_THRESHOLD_"] = "0"
 
 # ---- bootstrap Wan2GP ----
 WAN2GP_DIR = os.environ.get("WAN2GP_DIR23", "/tmp/ltx23/Wan2GP")
-# Videos are saved in the working folder (/kaggle/working/outputs), visible in Kaggle's Output panel
+# Videos are saved in the working folder (/workspace/outputs), visible in Kaggle's Output panel
 OUTPUT_DIR = "/tmp/ltx23/outputs"
 os.makedirs(OUTPUT_DIR, exist_ok=True)
 os.environ.setdefault("GRADIO_TEMP_DIR", os.path.join(OUTPUT_DIR, ".gradio_cache"))

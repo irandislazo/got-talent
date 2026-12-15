@@ -1,6 +1,6 @@
 import subprocess, sys, os
 
-TARGET = "/kaggle/tmp/ltx_hf_compat"
+TARGET = "/workspace/tmp/ltx_hf_compat"
 TF_VER = "5.14.1"
 os.makedirs(TARGET, exist_ok=True)
 

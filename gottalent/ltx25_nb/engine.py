@@ -39,7 +39,7 @@ os.environ.setdefault("HF_HUB_DISABLE_PROGRESS_BARS", "1")
 WAN2GP_DIR = os.path.abspath(os.environ.get("LTX25NB_WAN2GP", "Wan2GP"))
 WORK_DIR = os.path.dirname(WAN2GP_DIR)
 OUTPUT_DIR = os.environ.get("LTX25NB_OUT") or os.path.join(WORK_DIR, "outputs")
-MODELS_DIR = os.environ.get("LTX25_MODELS_DIR", "/kaggle/tmp/ltx25_models")
+MODELS_DIR = os.environ.get("LTX25_MODELS_DIR", "/workspace/tmp/ltx25_models")
 GEMMA_DIR = os.path.join(MODELS_DIR, "gemma4-12b-ltx-v1")
 TRANSFORMER_FILE = os.path.join(MODELS_DIR, "ltx-2.5-22b-distilled_diffusion_model_int8_convrot.safetensors")
 GEMMA_FILE = os.path.join(GEMMA_DIR, "gemma4-12b-ltx-v1_int8_convrot.safetensors")
@@ -1655,7 +1655,9 @@ if TENSOR_PARALLEL and pipe.get("vae") is not None:
 _free0_mb = int(torch.cuda.mem_get_info(MAIN_DEV)[0] / 1024**2)
 budgets = {"video_encoder": 3000, "vae": 3000, "*": 1000}
 if "transformer" in pipe:
-    budgets["transformer"] = int(max(6000, min(10500, _free0_mb - 4500)))
+    # GPU única grande (RTX 5090, 32 GB): el transformer INT8 (19.5 GB) cabe entero en VRAM → sin streaming desde RAM.
+    _big = (not TWO_GPUS) and torch.cuda.get_device_properties(0).total_memory >= 28 * 1024**3
+    budgets["transformer"] = int(max(6000, min(20500, _free0_mb - 7000))) if _big else int(max(6000, min(10500, _free0_mb - 4500)))
     print(f"  ⚡ MMGP: transformer budget {budgets['transformer']} MB in VRAM, the rest streamed from pinned RAM")
 if "text_encoder" in pipe:
     budgets["text_encoder"] = int(max(1000, min(8000, _free0_mb - (2500 if TENSOR_PARALLEL else 6000))))

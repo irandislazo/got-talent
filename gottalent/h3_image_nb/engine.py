@@ -41,7 +41,7 @@ os.environ.setdefault("HF_HUB_DISABLE_PROGRESS_BARS", "1")
 WAN2GP_DIR = os.path.abspath(os.environ.get("H3I_WAN2GP", "Wan2GP"))
 WORK_DIR = os.path.dirname(WAN2GP_DIR)
 OUTPUT_DIR = os.environ.get("H3I_OUT") or os.path.join(WORK_DIR, "outputs")
-MODELS_DIR = os.environ.get("H3I_MODELS_DIR", "/kaggle/tmp/h3_image_models")
+MODELS_DIR = os.environ.get("H3I_MODELS_DIR", "/workspace/tmp/h3_image_models")
 EXAMPLES_DIR = os.environ.get("H3I_EXAMPLES_DIR", os.path.join(MODELS_DIR, "examples"))
 DIT_FILE = os.environ.get("H3I_DIT_FILE", "MiniMax-H3-Image-pruned_rank8_int8_convrot.safetensors")
 TEXT_ENCODER = os.environ.get("H3I_TEXT_ENCODER", "fast")  # "fast": distilled Qwen3-VL-4B, "full": Qwen3-VL-32B

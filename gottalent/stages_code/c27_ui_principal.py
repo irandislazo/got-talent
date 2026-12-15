@@ -643,7 +643,7 @@ def ui_descargar_ltx(preset_label: str):
             f"  Embeddings:  {os.path.basename(p.get('embeddings_connector', '?'))}",
             f"  VRAM est.:   {p.get('_vram_estimado', 0):.0f} GB",
             f"  Steps:       {p.get('_steps', 8)} | CFG: {p.get('_cfg', 1.0)}",
-            f"  /tmp libre:  {free_gb('/kaggle/tmp'):.1f} GB",
+            f"  /tmp libre:  {free_gb('/workspace/tmp'):.1f} GB",
         ]
         return "\n".join(lineas)
 
@@ -825,7 +825,7 @@ def ui_ver_estado():
         for et in ["etapa2", "etapa3", "etapa4"]:
             lineas.append(f"{et}: {vp.estado.get(et,{}).get('video_final','(sin video)')}")
         lineas.append(f"FINAL: {vp.estado.get('video_final','(sin render)')}")
-        lineas.append(f"/working: {free_gb('/kaggle/working'):.2f} GB | /tmp: {free_gb('/kaggle/tmp'):.2f} GB")
+        lineas.append(f"/working: {free_gb('/workspace'):.2f} GB | /tmp: {free_gb('/workspace/tmp'):.2f} GB")
         return "\n".join(lineas)
     except Exception as e:
         return f"Error: {e}"
@@ -913,7 +913,7 @@ def _progress_text(vp_dir):
         f"🏆 E4: {'✅' if g4 else '❌'} ({len(g4)} frags) | 🎞️ FINAL: {'✅ '+os.path.basename(fv) if fv and os.path.exists(fv) else '❌'}",
     ]
     try:
-        L.append(f"💾 /working: {free_gb('/kaggle/working'):.2f} GB | /tmp: {free_gb('/kaggle/tmp'):.2f} GB")
+        L.append(f"💾 /working: {free_gb('/workspace'):.2f} GB | /tmp: {free_gb('/workspace/tmp'):.2f} GB")
     except: pass
     return "\n".join(L)
 

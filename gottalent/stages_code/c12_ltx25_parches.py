@@ -11,7 +11,7 @@
 import subprocess as _sp, sys, os
 from pathlib import Path
 
-WAN2GP_DIR   = '/kaggle/working/Wan2GP'
+WAN2GP_DIR   = '/workspace/Wan2GP'
 LTX25_SCRIPT = os.path.join(WAN2GP_DIR, 'run_ltx25_generate.py')
 TMP_MODELS   = '/tmp/models'
 GEMMA4_TMP   = os.path.join(TMP_MODELS, 'gemma4-12b-ltx-v1')
@@ -164,7 +164,7 @@ def _p(msg):
     print(msg, flush=True)
 
 # ── Bootstrap ──────────────────────────────────────────────────
-WAN2GP_DIR = os.environ.get("WAN2GP_DIR", "/kaggle/working/Wan2GP")
+WAN2GP_DIR = os.environ.get("WAN2GP_DIR", "/workspace/Wan2GP")
 TMP_MODELS = "/tmp/models"
 GEMMA4_TMP = os.path.join(TMP_MODELS, "gemma4-12b-ltx-v1")
 sys.path.insert(0, WAN2GP_DIR)
@@ -763,7 +763,7 @@ def generate(params):
     # Copia a almacenamiento persistente
     try:
         bn = os.path.basename(op)
-        for d in ["/kaggle/working/outputs",
+        for d in ["/workspace/outputs",
                   os.path.join(WAN2GP_DIR, "outputs")]:
             os.makedirs(d, exist_ok=True)
             shutil.copy2(op, os.path.join(d, bn))

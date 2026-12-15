@@ -1,7 +1,7 @@
 from pathlib import Path
 import shutil
 
-BASE_DIR = Path("/kaggle/working/VideoAutomationProject/videos").resolve()
+BASE_DIR = Path("/workspace/VideoAutomationProject/videos").resolve()
 
 ACTIVO = (BASE_DIR / "20261022_205741_la_voz_1_mujer").resolve()
 DUPLICADO = (BASE_DIR / "20261022_205644_mi_plantilla_1_mujer").resolve()

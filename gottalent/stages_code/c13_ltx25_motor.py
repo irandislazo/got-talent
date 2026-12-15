@@ -8,7 +8,7 @@
 # ═══════════════════════════════════════════════════════════════
 import subprocess, sys, os, json, random, time, threading
 
-WAN2GP_DIR   = "/kaggle/working/Wan2GP"
+WAN2GP_DIR   = "/workspace/Wan2GP"
 LTX25_SCRIPT = os.path.join(WAN2GP_DIR, "run_ltx25_generate.py")
 TMP_MODELS   = "/tmp/models"
 GEMMA4_TMP   = os.path.join(TMP_MODELS, "gemma4-12b-ltx-v1")
@@ -46,7 +46,7 @@ def calc_num_frames(target_s, fps=24):
 #        pipeline caía EN SILENCIO al clip estático.
 # Solución: NO se toca el kernel. Se instala huggingface_hub>=1.0 en una carpeta aparte
 #           que solo ve el subproceso LTX (vía PYTHONPATH).
-LTX_HF_TARGET = "/kaggle/tmp/ltx_hf_compat"
+LTX_HF_TARGET = "/workspace/tmp/ltx_hf_compat"
 _LTX_ENV = {"ok": False, "pythonpath": ""}
 
 def _ltx_import_check(pythonpath: str = ""):
@@ -422,4 +422,4 @@ _b = get_ltx_backend()
 log("CELDA 13 (v4 TIEMPO REAL) COMPLETADA.")
 log(f"  ► Backend: {_b.is_available()}")
 log(f"  ► Progreso en tiempo real: {LTX_PROGRESS_FILE}")
-log(f"  ► /tmp libre: {free_gb('/tmp'):.1f} GB | /working libre: {free_gb('/kaggle/working'):.1f} GB")
+log(f"  ► /tmp libre: {free_gb('/tmp'):.1f} GB | /working libre: {free_gb('/workspace'):.1f} GB")

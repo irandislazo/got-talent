@@ -11,7 +11,7 @@
 import os, json, time, shutil, zipfile
 import gradio as gr
 
-_XP_OUT   = globals().get("OUTPUT_DIR") or "/kaggle/working/VideoAutomationProject"
+_XP_OUT   = globals().get("OUTPUT_DIR") or "/workspace/VideoAutomationProject"
 _XP_VID   = os.path.realpath(globals().get("VIDEOS_DIR") or f"{_XP_OUT}/videos")
 _XP_TPL   = os.path.realpath(globals().get("PLANTILLAS_DIR") or f"{_XP_OUT}/plantillas")
 _XP_UIST  = os.path.join(_XP_OUT, "ui_state.json")
@@ -23,7 +23,7 @@ _XP_SUBDIRS = list((globals().get("PLANTILLA_SUBDIRS") or {
     "a": "imagenes/jueces", "b": "imagenes/escenario_lejano", "c": "imagenes/escenario_cercano",
     "d": "voces/jueces", "e": "video/reacciones_primera_mitad", "f": "video/reacciones_segunda_mitad",
 }).values())
-_XP_DESTINOS = ["/kaggle/tmp/exportaciones", "/kaggle/working/exportaciones"]
+_XP_DESTINOS = ["/workspace/tmp/exportaciones", "/workspace/exportaciones"]
 _XP_SIN_COMPRIMIR = (".mp4", ".wav", ".mp3", ".png", ".jpg", ".jpeg", ".webp", ".mov", ".zip", ".gz", ".safetensors")
 for _d in _XP_DESTINOS:
     os.makedirs(_d, exist_ok=True)
@@ -131,8 +131,8 @@ def xp_resumen(nombre, excluir_tmp, incl_voz):
         txt += f"\n\n⚠️ La plantilla «{slug}» de este video ya no existe aquí; no se puede incluir su estructura."
     else:
         txt += "\n\n⚠️ Este video no tiene plantilla registrada en estado.json."
-    libre = shutil.disk_usage("/kaggle/tmp").free
-    txt += f"\n\n💾 Libre en /kaggle/tmp: {_xp_fmt(libre)}"
+    libre = shutil.disk_usage("/workspace/tmp").free
+    txt += f"\n\n💾 Libre en /workspace/tmp: {_xp_fmt(libre)}"
     return txt
 
 def xp_exportar(nombre, excluir_tmp, incl_voz, destino, progress=gr.Progress()):
@@ -206,7 +206,7 @@ with gr.Blocks(title="📤 Exportar video") as demo_exportar:
         chk_tmp = gr.Checkbox(value=True, label="Excluir carpeta tmp (temporales, se regeneran)")
         chk_voz = gr.Checkbox(value=True, label="Incluir voz del concursante (pequeña)")
     dd_dest = gr.Dropdown(choices=_XP_DESTINOS, value=_XP_DESTINOS[0],
-                          label="Dónde guardar el .zip (/kaggle/tmp = más espacio, no persiste · /kaggle/working = persiste como output)")
+                          label="Dónde guardar el .zip (/workspace/tmp = más espacio, no persiste · /workspace = persiste como output)")
     resumen = gr.Markdown(xp_resumen(_v0, True, True))
     btn_exp = gr.Button("📤 Exportar", variant="primary")
     salida = gr.Textbox(label="Resultado", interactive=False, lines=6)

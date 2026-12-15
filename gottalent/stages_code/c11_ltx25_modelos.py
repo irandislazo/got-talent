@@ -1,10 +1,10 @@
 # ═══════════════════════════════════════════════════════════════
 # CELDA 12 (v3 — DISK-SAFE): LTX-2.5 MODELOS
 # CAMBIO CRÍTICO vs v2:
-#   - TODO va a /tmp/models (NO toca /kaggle/working)
+#   - TODO va a /tmp/models (NO toca /workspace)
 #   - Wan2GP/models/ y Wan2GP/ckpts/ son SOLO symlinks → /tmp/models/
 #   - Companions (~7GB) + Transformer (19.5GB) + Gemma4 → /tmp/
-#   - /kaggle/working permanece libre para el pipeline
+#   - /workspace permanece libre para el pipeline
 # ═══════════════════════════════════════════════════════════════
 import os, sys, time, json, shutil
 
@@ -16,15 +16,15 @@ from huggingface_hub import hf_hub_download
 
 os.environ['HF_HUB_DISABLE_SYMLINKS_WARNING'] = '1'
 
-# ── Rutas: TODO en /tmp (scratch ilimitado, NO /kaggle/working) ──
+# ── Rutas: TODO en /tmp (scratch ilimitado, NO /workspace) ──
 TMP_MODELS    = '/tmp/models'          # único directorio real de modelos
-WAN2GP_DIR    = '/kaggle/working/Wan2GP'
+WAN2GP_DIR    = '/workspace/Wan2GP'
 MODEL_DIR     = os.path.join(WAN2GP_DIR, 'models')   # SOLO symlinks
 CKPTS_DIR     = os.path.join(WAN2GP_DIR, 'ckpts')    # SOLO symlinks
 OUTPUTS_DIR   = os.path.join(WAN2GP_DIR, 'outputs')
 
 for d in [TMP_MODELS, MODEL_DIR, CKPTS_DIR, OUTPUTS_DIR,
-          '/kaggle/working/outputs', '/tmp/ltx25_outputs']:
+          '/workspace/outputs', '/tmp/ltx25_outputs']:
     os.makedirs(d, exist_ok=True)
 
 LTX25_REPO    = 'DeepBeepMeep/LTX-2'
@@ -73,12 +73,12 @@ def hf_to_tmp(filename, subfolder=None):
     elif os.path.lexists(dst_path):
         os.remove(dst_path)
 
-    # Buscar en /kaggle/input primero
-    for root, _, files in os.walk('/kaggle/input'):
+    # Buscar en /workspace/input primero
+    for root, _, files in os.walk('/workspace/input'):
         if filename in files:
             p = os.path.join(root, filename)
             if os.path.getsize(p) > 1024 * 1024:
-                log(f"  [cache] {filename} ← /kaggle/input")
+                log(f"  [cache] {filename} ← /workspace/input")
                 return p
 
     log(f"  [HF↓] {filename} → /tmp/models/{subfolder or ''}")
@@ -198,12 +198,12 @@ for dir_, fname in critical:
     ok     = exists and size > 1000
     if not ok: all_ok = False
     status = '✅' if ok else '❌'
-    rel    = os.path.relpath(path, '/kaggle/working')
+    rel    = os.path.relpath(path, '/workspace')
     log(f'  {status} {rel} ({size/1024**2:.0f} MB)' if exists else f'  {status} MISSING: {rel}')
 
-st_w = os.statvfs('/kaggle/working')
+st_w = os.statvfs('/workspace')
 st_t = os.statvfs('/tmp')
-log(f'\n📦 /kaggle/working libre: {(st_w.f_bavail*st_w.f_frsize)/1024**3:.1f} GB  ← NO debe bajar')
+log(f'\n📦 /workspace libre: {(st_w.f_bavail*st_w.f_frsize)/1024**3:.1f} GB  ← NO debe bajar')
 log(f'📦 /tmp libre:           {(st_t.f_bavail*st_t.f_frsize)/1024**3:.1f} GB')
 
 # ── Alias para Celda 18 (compatibilidad) ──
@@ -238,7 +238,7 @@ ensure_ltx25_models = ensure_ltx23_models
 
 if all_ok:
     log('\n✅ CELDA 12 (v3 DISK-SAFE) COMPLETADA')
-    log('   ► Todos los modelos en /tmp/models/ (cero impacto en /kaggle/working)')
+    log('   ► Todos los modelos en /tmp/models/ (cero impacto en /workspace)')
     log('   ► Wan2GP/models/ y Wan2GP/ckpts/ = solo symlinks')
 else:
     log('\n⚠ Algunos archivos faltan. Revisa la descarga.')

@@ -12,7 +12,7 @@
 import os, re, json, shutil, time
 import gradio as gr
 
-_OUT   = globals().get("OUTPUT_DIR") or "/kaggle/working/VideoAutomationProject"
+_OUT   = globals().get("OUTPUT_DIR") or "/workspace/VideoAutomationProject"
 _VID   = os.path.realpath(globals().get("VIDEOS_DIR") or f"{_OUT}/videos")
 _TPL   = os.path.realpath(globals().get("PLANTILLAS_DIR") or f"{_OUT}/plantillas")
 _UIST  = os.path.join(_OUT, "ui_state.json")
@@ -93,8 +93,8 @@ def _disk_html():
     vids, tpls = _escanear()
     return ("<div style='background:#10192b;border:1px solid #2a3a5c;border-radius:12px;padding:14px;"
             "color:#dbe4ff;font-size:0.95em;line-height:1.7'>"
-            f"💾 <b>Libre en /kaggle/working:</b> {_free('/kaggle/working'):.2f} GB &nbsp;·&nbsp; "
-            f"<b>/kaggle/tmp:</b> {_free('/kaggle/tmp'):.2f} GB<br>"
+            f"💾 <b>Libre en /workspace:</b> {_free('/workspace'):.2f} GB &nbsp;·&nbsp; "
+            f"<b>/workspace/tmp:</b> {_free('/workspace/tmp'):.2f} GB<br>"
             f"🎬 <b>Videos:</b> {len(vids)} ({_fmt(sum(v['bytes'] for v in vids))}) &nbsp;·&nbsp; "
             f"📁 <b>Plantillas:</b> {len(tpls)} ({_fmt(sum(t['bytes'] for t in tpls))})"
             "</div>")
@@ -162,7 +162,7 @@ def ui_borrar(sel_v, sel_t, ack_plantillas):
     if not (v or t):
         return ("ℹ️ No había nada válido que borrar.", _disk_html(), gr.update(visible=False), "",
                 *_updates(), gr.update(visible=False, value=False))
-    antes = _free("/kaggle/working")
+    antes = _free("/workspace")
     res, liberado, bv, bt = [], 0, set(), set()
     for tipo, x in v + t:
         base = _VID if tipo == "video" else _TPL
@@ -178,7 +178,7 @@ def ui_borrar(sel_v, sel_t, ack_plantillas):
         except Exception as e:
             res.append(f"❌ No se pudo borrar {x['nombre']}: {e}")
     _limpiar_ui_state(bv, bt)
-    res += ["", f"✅ Liberado: {_fmt(liberado)}  ·  Libre ahora en /working: {_free('/kaggle/working'):.2f} GB "
+    res += ["", f"✅ Liberado: {_fmt(liberado)}  ·  Libre ahora en /working: {_free('/workspace'):.2f} GB "
                 f"(antes {antes:.2f} GB)"]
     if bv or bt:
         res.append("ℹ️ Si borraste el video/plantilla activo, en la UI principal pulsa «📋 Listar» y elige otro (o crea uno nuevo).")

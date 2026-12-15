@@ -7,7 +7,7 @@ vm = psutil.virtual_memory()
 print(f"RAM: {vm.used/1024**3:.1f} / {vm.total/1024**3:.1f} GB ({vm.percent}%)  |  CPU: {psutil.cpu_percent(interval=1)}%")
 
 hdr("DISCO")
-for p in ["/kaggle/working", "/tmp"]:
+for p in ["/workspace", "/tmp"]:
     u = shutil.disk_usage(p)
     print(f"{p}: libre {u.free/1024**3:.1f} GB de {u.total/1024**3:.1f} GB")
 
@@ -37,7 +37,7 @@ for host in ["huggingface.co", "api.gradio.app", "cdn-media.huggingface.co"]:
         print(f"❌ {host}: {e}")
 
 hdr("LOG")
-lg = glob.glob("/kaggle/working/**/run.log", recursive=True)
+lg = glob.glob("/workspace/**/run.log", recursive=True)
 for f in lg[:3]:
     print(f"{f}: {os.path.getsize(f)/1024**2:.2f} MB")
 

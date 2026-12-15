@@ -18,10 +18,10 @@ import os, json, glob, time, subprocess
 import gradio as gr
 
 # ── Rutas (se detectan solas; cambia _VV_ROOT_FORZADO si usas otra) ──
-_VV_ROOT_FORZADO = ""   # ej: "/kaggle/working/VideoAutomationProject"
+_VV_ROOT_FORZADO = ""   # ej: "/workspace/VideoAutomationProject"
 _VV_ROOT_CANDIDATOS = [r for r in [
     _VV_ROOT_FORZADO,
-    "/kaggle/working/VideoAutomationProject",
+    "/workspace/VideoAutomationProject",
 ] if r]
 
 def _vv_root():

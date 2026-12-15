@@ -17,9 +17,9 @@ LTX_ENGINE_LABELS = {"2.3": "LTX 2.3 — Q4 GGUF (actual)",
 LTX25_IDLE_S = float(os.environ.get("LTX25_IDLE_S", "240"))
 
 def _pick_base(name):
-    """Dónde viven venv/repo/temporales: /kaggle/tmp (disco grande) si es apto; si no, /tmp. Evita 'Read-only file system'
+    """Dónde viven venv/repo/temporales: /workspace/tmp (disco grande) si es apto; si no, /tmp. Evita 'Read-only file system'
     al llenar /tmp con los varios GB de torch de cada venv."""
-    big, opts, mnt = "/kaggle/tmp", "", ""
+    big, opts, mnt = "/workspace/tmp", "", ""
     try:
         if os.path.isdir(big) and os.access(big, os.W_OK) and shutil.disk_usage(big).free > 40 * 1024**3:
             for l in open("/proc/mounts"):
@@ -47,7 +47,7 @@ LTX25NB_PY      = f"{LTX25NB_VENV}/bin/python"
 LTX25NB_SCRIPT  = f"{LTX25NB_BASE}/run_ltx25nb_worker.py"
 LTX25NB_OUT     = f"{LTX25NB_BASE}/outputs"
 LTX25NB_COMMIT  = "f02a38275fa43057ea75814e8ef4368e5530dcf2"   # el mismo que fijan los notebooks
-LTX25NB_MODELS  = "/kaggle/tmp/ltx25_models" if os.path.isdir("/kaggle") else "/tmp/ltx25_models"
+LTX25NB_MODELS  = "/workspace/tmp/ltx25_models" if os.path.isdir("/workspace") else "/tmp/ltx25_models"
 LTX25NB_LEGACY  = "/tmp/models"                                 # descargas previas (Celda 12): se reutilizan
 _LTX25NB_READY  = {"ok": False}
 
@@ -213,8 +213,8 @@ def _l25_download_models():
     from concurrent.futures import ThreadPoolExecutor
     os.makedirs(os.path.join(LTX25NB_MODELS, _GEMMA), exist_ok=True)
     attached = {}
-    if os.path.isdir("/kaggle/input"):
-        for root, _, files in os.walk("/kaggle/input"):
+    if os.path.isdir("/workspace/input"):
+        for root, _, files in os.walk("/workspace/input"):
             for f in files:
                 attached.setdefault(f, os.path.join(root, f))
     def have(rel):
@@ -363,7 +363,7 @@ class _LTX25NBBackend:
         for _k, _d in (("TRITON_CACHE_DIR", "triton"), ("TORCHINDUCTOR_CACHE_DIR", "inductor"), ("XDG_CACHE_HOME", "cache")):
             os.makedirs(f"{LTX25NB_BASE}/{_d}", exist_ok=True); env[_k] = f"{LTX25NB_BASE}/{_d}"       # /root puede estar en solo lectura
         env["PATH"] = os.path.dirname(LTX25NB_PY) + os.pathsep + env.get("PATH", "")
-        env.pop("CUDA_VISIBLE_DEVICES", None)                       # las dos T4, como el notebook
+        env.pop("CUDA_VISIBLE_DEVICES", None)                       # todas las GPUs visibles (en vast.ai: la RTX 5090)
         env.update(LTX25NB_WAN2GP=LTX25NB_REPO, LTX25NB_OUT=LTX25NB_OUT, LTX25_MODELS_DIR=LTX25NB_MODELS,
                    PYTHONUNBUFFERED="1", PYTHONWARNINGS="ignore", TQDM_DISABLE="1", HF_HUB_ENABLE_HF_TRANSFER="0",
                    PYTORCH_CUDA_ALLOC_CONF="expandable_segments:True", TOKENIZERS_PARALLELISM="false")

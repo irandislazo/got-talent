@@ -6,19 +6,20 @@
 import os, gc, json, subprocess, shutil, time, random
 from IPython.display import display, Javascript
 
-IS_KAGGLE = bool(os.environ.get("KAGGLE_KERNEL_RUN_TYPE")) or os.path.isdir("/kaggle/working")
-KAGGLE_INPUT_DIR = "/kaggle/input"
-KAGGLE_TMP_DIR   = "/kaggle/tmp"
+os.makedirs("/workspace", exist_ok=True)
+IS_KAGGLE = True   # nombre heredado: en vast.ai siempre /workspace
+KAGGLE_INPUT_DIR = "/workspace/input"
+KAGGLE_TMP_DIR   = "/workspace/tmp"
 os.makedirs(KAGGLE_TMP_DIR, exist_ok=True)
 
 if not IS_KAGGLE:
     raise RuntimeError("Notebook diseñado para Kaggle.")
 
-PLATFORM   = "kaggle"
-OUTPUT_DIR = "/kaggle/working/VideoAutomationProject"
-SDCPP_DIR  = "/kaggle/working/stable-diffusion.cpp"
-QWENTTS_DIR = "/kaggle/working/qwentts.cpp"
-COMFYUI_DIR = "/kaggle/working/ComfyUI"
+PLATFORM   = "vastai"   # (publicar dataset de Kaggle queda desactivado)
+OUTPUT_DIR = "/workspace/VideoAutomationProject"
+SDCPP_DIR  = "/workspace/stable-diffusion.cpp"
+QWENTTS_DIR = "/workspace/qwentts.cpp"
+COMFYUI_DIR = "/workspace/ComfyUI"
 
 os.makedirs(OUTPUT_DIR, exist_ok=True)
 PLANTILLAS_DIR = f"{OUTPUT_DIR}/plantillas"
@@ -51,7 +52,7 @@ _log_cell2(f"OUTPUT_DIR: {OUTPUT_DIR}")
 _log_cell2(f"PLANTILLAS_DIR: {PLANTILLAS_DIR}")
 _log_cell2(f"VIDEOS_DIR: {VIDEOS_DIR}")
 _log_cell2(f"LOCAL_MODELS_DIR (persistente, 20GB compartidos): {LOCAL_MODELS_DIR}")
-_log_cell2(f"LOCAL_MODELS_TMP_DIR (scratch /kaggle/tmp, ~60GB, NO persistente): {LOCAL_MODELS_TMP_DIR}")
+_log_cell2(f"LOCAL_MODELS_TMP_DIR (scratch /workspace/tmp, ~60GB, NO persistente): {LOCAL_MODELS_TMP_DIR}")
 
 os.environ["PYTORCH_CUDA_ALLOC_CONF"] = "expandable_segments:True"
 CPU_THREADS = max(1, (os.cpu_count() or 2) // 2)

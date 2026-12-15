@@ -10,7 +10,7 @@
 import os, re, json, time, shutil, zipfile
 import gradio as gr
 
-_TP_OUT  = globals().get("OUTPUT_DIR") or "/kaggle/working/VideoAutomationProject"
+_TP_OUT  = globals().get("OUTPUT_DIR") or "/workspace/VideoAutomationProject"
 _TP_TPL  = os.path.realpath(globals().get("PLANTILLAS_DIR") or f"{_TP_OUT}/plantillas")
 _TP_JUECES_DIR = os.path.join(_TP_OUT, "voice_refs", "jueces")
 _TP_SUBDIRS = list((globals().get("PLANTILLA_SUBDIRS") or {
@@ -18,11 +18,11 @@ _TP_SUBDIRS = list((globals().get("PLANTILLA_SUBDIRS") or {
     "d": "voces/jueces", "e": "video/reacciones_primera_mitad", "f": "video/reacciones_segunda_mitad",
 }).values())
 _TP_MANIFEST = "EXPORT_PLANTILLA_MANIFEST.json"
-_TP_DESTINOS = ["/kaggle/tmp/exportaciones", "/kaggle/working/exportaciones"]
+_TP_DESTINOS = ["/workspace/tmp/exportaciones", "/workspace/exportaciones"]
 _TP_SIN_COMPRIMIR = (".mp4", ".wav", ".mp3", ".png", ".jpg", ".jpeg", ".webp", ".mov", ".zip", ".gz")
 _TP_JUEZ_RE = re.compile(r"^juez_\d+_.+\.(wav|txt)$", re.I)
-_TP_BUSCAR = [("/kaggle/input", 5), ("/kaggle/tmp/exportaciones", 2),
-              ("/kaggle/working/exportaciones", 2), ("/kaggle/working", 0)]
+_TP_BUSCAR = [("/workspace/input", 5), ("/workspace/tmp/exportaciones", 2),
+              ("/workspace/exportaciones", 2), ("/workspace", 0)]
 _TP_MODOS = ["No tocar si ya existe", "Sobrescribir (reemplaza toda la plantilla)",
              "Fusionar (añade lo que falte, conserva lo existente)"]
 for _d in _TP_DESTINOS:
@@ -95,7 +95,7 @@ def tp_resumen(slug, incl_jueces):
     t = f"📦 Se exportarán **{len(files)}** archivos de la plantilla (**{_tp_fmt(tot)}**)"
     if jueces: t += f" + {len(jueces)} archivos de voces clonadas de jueces"
     elif incl_jueces: t += "\n\nℹ️ No hay voces clonadas de jueces en voice_refs/jueces."
-    return t + f"\n\n💾 Libre en /kaggle/tmp: {_tp_fmt(shutil.disk_usage('/kaggle/tmp').free)}"
+    return t + f"\n\n💾 Libre en /workspace/tmp: {_tp_fmt(shutil.disk_usage('/workspace/tmp').free)}"
 
 def tp_exportar(slug, incl_jueces, destino, progress=gr.Progress()):
     if not slug:
@@ -381,7 +381,7 @@ with gr.Blocks(title="📦 Plantillas: exportar / importar") as demo_plantillas:
             btn_ref = gr.Button("🔄 Refrescar", scale=1)
         chk_jue = gr.Checkbox(value=True, label="Incluir voces clonadas de los jueces (voice_refs/jueces, archivos pequeños)")
         dd_dest = gr.Dropdown(choices=_TP_DESTINOS, value=_TP_DESTINOS[0],
-                              label="Dónde guardar el .zip (/kaggle/tmp = más espacio, no persiste · /kaggle/working = persiste como output)")
+                              label="Dónde guardar el .zip (/workspace/tmp = más espacio, no persiste · /workspace = persiste como output)")
         resumen = gr.Markdown(tp_resumen(_s0, True))
         btn_exp = gr.Button("📤 Exportar plantilla", variant="primary")
         out_exp = gr.Textbox(label="Resultado", interactive=False, lines=5)
@@ -394,9 +394,9 @@ with gr.Blocks(title="📦 Plantillas: exportar / importar") as demo_plantillas:
         gr.Markdown("Indica el origen de **una** forma (si hay varias manda: subida → ruta escrita → lista).")
         with gr.Row():
             dd_org = gr.Dropdown(choices=_tp_escanear(), value=None, allow_custom_value=True, scale=4,
-                                 label="Detectado en /kaggle/input y rutas habituales (.zip o carpeta)")
+                                 label="Detectado en /workspace/input y rutas habituales (.zip o carpeta)")
             btn_bus = gr.Button("🔄 Buscar de nuevo", scale=1)
-        tb_man = gr.Textbox(label="…o escribe la ruta de un .zip o de una carpeta", placeholder="/kaggle/input/mi-dataset/...")
+        tb_man = gr.Textbox(label="…o escribe la ruta de un .zip o de una carpeta", placeholder="/workspace/input/mi-dataset/...")
         f_sub = gr.File(label="…o sube aquí el .zip (para archivos grandes es más rápido usar un Dataset)",
                         file_types=[".zip"], type="filepath")
         rd_modo = gr.Radio(choices=_TP_MODOS, value=_TP_MODOS[0], label="Si ya existe una plantilla con el mismo nombre")

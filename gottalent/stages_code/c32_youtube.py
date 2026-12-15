@@ -11,7 +11,7 @@ from datetime import datetime, timezone
 import requests
 import gradio as gr
 
-CONFIG_DIR  = "/kaggle/working/yt_uploader"          # ← contiene secretos/tokens
+CONFIG_DIR  = "/workspace/yt_uploader"          # ← contiene secretos/tokens
 CONFIG_PATH = os.path.join(CONFIG_DIR, "config.json")
 os.makedirs(CONFIG_DIR, exist_ok=True)
 _CFG_LOCK = threading.Lock()
@@ -210,7 +210,7 @@ def _scan_videos(limit=80):
     for g in ("VIDEOS_DIR", "OUTPUT_DIR"):
         v = globals().get(g)
         if v and os.path.isdir(v): roots.append(v)
-    roots.append("/kaggle/working/outputs")
+    roots.append("/workspace/outputs")
     found = {}
     for root in roots:
         if not os.path.isdir(root): continue
@@ -222,7 +222,7 @@ def _scan_videos(limit=80):
                     try: found[full] = (os.path.getmtime(full), os.path.getsize(full))
                     except OSError: pass
     items = sorted(found.items(), key=lambda kv: kv[1][0], reverse=True)[:limit]
-    return [(f"{os.path.relpath(p, '/kaggle/working')}  ·  {sz/1024**2:.0f} MB  ·  "
+    return [(f"{os.path.relpath(p, '/workspace')}  ·  {sz/1024**2:.0f} MB  ·  "
              f"{time.strftime('%d/%m %H:%M', time.localtime(mt))}", p) for p, (mt, sz) in items]
 
 def _resolve_video(sel, man, upl):
@@ -564,7 +564,7 @@ with gr.Blocks(title="Subida a YouTube") as demo_yt:
                 vid_dd = gr.Dropdown(choices=_scan_videos(), value=None, label="Videos encontrados en el servidor", scale=4)
                 vid_ref = gr.Button("🔄", scale=1)
             with gr.Row():
-                vid_man = gr.Textbox(label="…o ruta manual", placeholder="/kaggle/working/.../video.mp4")
+                vid_man = gr.Textbox(label="…o ruta manual", placeholder="/workspace/.../video.mp4")
                 vid_up = gr.File(label="…o subir archivo (lento por el túnel)", type="filepath", file_types=["video"])
             vid_info = gr.Textbox(label="Info del video", interactive=False, lines=2)
 

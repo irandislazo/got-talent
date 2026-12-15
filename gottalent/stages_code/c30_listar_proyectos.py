@@ -1,7 +1,7 @@
 from pathlib import Path
 from datetime import datetime
 
-BASE_DIR = Path("/kaggle/working/VideoAutomationProject/videos")
+BASE_DIR = Path("/workspace/VideoAutomationProject/videos")
 PROYECTO_ACTIVO = BASE_DIR / "20261022_205741_la_voz_1_mujer"
 
 print("✅ PROYECTO QUE SE CONSERVARÁ:")

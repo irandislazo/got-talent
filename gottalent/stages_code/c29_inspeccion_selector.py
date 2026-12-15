@@ -2,7 +2,7 @@ from pathlib import Path
 import inspect
 
 ACTIVO = Path(
-    "/kaggle/working/VideoAutomationProject/videos/"
+    "/workspace/VideoAutomationProject/videos/"
     "20261022_205741_la_voz_1_mujer"
 ).resolve()
 

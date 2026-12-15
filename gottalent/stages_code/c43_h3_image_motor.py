@@ -27,7 +27,7 @@ H3I_SCRIPT = f"{H3I_BASE}/run_h3img_worker.py"
 H3I_OUT    = f"{H3I_BASE}/outputs"
 H3I_COMMIT = "38758d3c73366422efcf609abb63cab8385f3552"    # el que fija el notebook
 H3I_REV    = "b2292a57700a7cb15a27265d4493416534b20c1f"    # DeepBeepMeep/MiniMax-H3
-H3I_MODELS = "/kaggle/tmp/h3_image_models" if os.path.isdir("/kaggle") else "/tmp/h3_image_models"
+H3I_MODELS = "/workspace/tmp/h3_image_models" if os.path.isdir("/workspace") else "/tmp/h3_image_models"
 _H3I_READY = {"ok": False}
 
 _H3 = "DeepBeepMeep/MiniMax-H3"
@@ -172,8 +172,8 @@ def _h3_download_models():
     from concurrent.futures import ThreadPoolExecutor
     os.makedirs(H3I_MODELS, exist_ok=True)
     attached = {}
-    if os.path.isdir("/kaggle/input"):
-        for root, _, files in os.walk("/kaggle/input"):
+    if os.path.isdir("/workspace/input"):
+        for root, _, files in os.walk("/workspace/input"):
             for f in files:
                 attached.setdefault(f, os.path.join(root, f))
     def have(rel):

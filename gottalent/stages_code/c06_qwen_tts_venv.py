@@ -739,7 +739,7 @@ CONTESTANT_VOICE_STATE = load_contestant_voice_state()
 
 # ═══════════════════════════════════════════════════════════════
 # SECCIÓN 6.4 — DIRECTORIOS DE REFERENCIA
-# AUDIO de referencia → /kaggle/working/voice_refs (pequeños WAVs, persistentes)
+# AUDIO de referencia → /workspace/voice_refs (pequeños WAVs, persistentes)
 # MODELOS HF         → /tmp/hf_cache_tts           (grandes, no persistentes)
 # ═══════════════════════════════════════════════════════════════
 VOICE_REFS_DIR         = os.path.join(OUTPUT_DIR, "voice_refs")

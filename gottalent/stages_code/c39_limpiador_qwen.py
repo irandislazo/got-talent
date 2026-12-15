@@ -5,7 +5,7 @@
 #   Qwen3-VL (GGUF), mmproj y VAE, con su tamaño real.
 # - TÚ marcas cuáles borrar; nada se borra sin tu confirmación.
 # - Solo toca archivos dentro de LOCAL_MODELS_DIR. NO toca: TTS, LTX, plantillas, videos,
-#   sd-cli ni nada de /kaggle/input (que es de solo lectura).
+#   sd-cli ni nada de /workspace/input (que es de solo lectura).
 # - Es independiente: no necesita que la UI principal esté abierta (abre su propio enlace).
 # - Si borras un modelo que luego se necesita, la Etapa 1 lo vuelve a descargar sola.
 # ═══════════════════════════════════════════════════════════════
@@ -13,7 +13,7 @@ import os, re, json, shutil
 import gradio as gr
 
 # ── Rutas (usa las del notebook si existen; si no, las de siempre) ──
-_LM_DIR = globals().get("LOCAL_MODELS_DIR") or "/kaggle/working/VideoAutomationProject/local_models"
+_LM_DIR = globals().get("LOCAL_MODELS_DIR") or "/workspace/VideoAutomationProject/local_models"
 _LM_DIR = os.path.realpath(_LM_DIR)
 _QDIFF  = globals().get("QWEN_IMAGE_DIFFUSION_QUANTS") or {
     "Q2_K": "qwen_image_2.1-Q2_K.gguf", "Q3_K": "qwen_image_2.1-Q3_K.gguf",
@@ -106,8 +106,8 @@ def _disk_html():
     return (
         "<div style='background:#10192b;border:1px solid #2a3a5c;border-radius:12px;padding:14px;"
         "color:#dbe4ff;font-size:0.95em;line-height:1.7'>"
-        f"💾 <b>Libre en /kaggle/working:</b> {_free('/kaggle/working'):.2f} GB &nbsp;·&nbsp; "
-        f"<b>/kaggle/tmp:</b> {_free('/kaggle/tmp'):.2f} GB<br>"
+        f"💾 <b>Libre en /workspace:</b> {_free('/workspace'):.2f} GB &nbsp;·&nbsp; "
+        f"<b>/workspace/tmp:</b> {_free('/workspace/tmp'):.2f} GB<br>"
         f"📦 <b>local_models total:</b> {_fmt(total)} &nbsp;·&nbsp; "
         f"<b>Qwen-Image (diffusion+encoder+mmproj+VAE):</b> {_fmt(qsz)} &nbsp;·&nbsp; "
         f"<b>Incompletas:</b> {_fmt(inc)}<br>"
@@ -155,7 +155,7 @@ def ui_borrar(*sels):
     items = _sel_a_rutas(*sels)
     if not items:
         return ("ℹ️ No había nada válido que borrar.", _disk_html(), gr.update(visible=False), "", *_updates())
-    antes = _free("/kaggle/working")
+    antes = _free("/workspace")
     res, liberado = [], 0
     for rel, fn, sz in items:
         p = os.path.realpath(os.path.join(_LM_DIR, rel))
@@ -172,7 +172,7 @@ def ui_borrar(*sels):
         except Exception as e:
             res.append(f"❌ No se pudo borrar {fn}: {e}")
     res.append("")
-    res.append(f"✅ Liberado: {_fmt(liberado)}  ·  Libre ahora en /working: {_free('/kaggle/working'):.2f} GB "
+    res.append(f"✅ Liberado: {_fmt(liberado)}  ·  Libre ahora en /working: {_free('/workspace'):.2f} GB "
                f"(antes {antes:.2f} GB)")
     try:
         log("[LIMPIADOR QWEN-IMAGE] " + " | ".join(r for r in res if r))

@@ -65,8 +65,8 @@ def publicar_modelos_como_dataset(dataset_slug: str = "audiciones-modelos-ia") -
     """
     Publica los modelos GGUF descargados (Qwen-Image-2.1, VAE, encoder, TTS)
     como un Kaggle Dataset privado propio del usuario.
-    La próxima sesión, se detectarán en /kaggle/input sin necesitar descargarlos.
-    Esto hace que los 20 GB de /kaggle/working NO sean el cuello de botella.
+    La próxima sesión, se detectarán en /workspace/input sin necesitar descargarlos.
+    Esto hace que los 20 GB de /workspace NO sean el cuello de botella.
     """
     return publish_dir_as_kaggle_dataset(
         dataset_slug=dataset_slug,
