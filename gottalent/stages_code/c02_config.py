@@ -4,6 +4,12 @@
 # ═══════════════════════════════════════════════════════════════
 
 import os, gc, json, subprocess, shutil, time, random
+
+# Red de seguridad: garantiza dependencias (openai, av, soundfile, gradio, Wan2GP...) con el Python del kernel,
+# aunque runner.py sea una versión antigua. Idempotente: si ya está todo, solo comprueba.
+if os.environ.get("GT_SKIP_BOOTSTRAP") != "1":
+    import gottalent.bootstrap as _bs0
+    _bs0.ensure_all()
 from IPython.display import display, Javascript
 
 os.makedirs("/workspace", exist_ok=True)
