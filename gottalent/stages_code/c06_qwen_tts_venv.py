@@ -29,7 +29,16 @@ import threading
 from typing import Optional, Dict, Tuple
 
 import torch
-import soundfile as sf
+try:
+    import soundfile as sf
+except ModuleNotFoundError:
+    # Red de seguridad: si la celda 1 no se ejecutó (o instaló en otro Python), se instala aquí
+    # con el MISMO intérprete del kernel y se continúa sin reiniciar.
+    import gottalent.bootstrap as _bs
+    _bs.ensure_system_packages()
+    _bs.pip("soundfile")
+    import importlib; importlib.invalidate_caches()
+    import soundfile as sf
 
 
 # ---------------------------------------------------------------

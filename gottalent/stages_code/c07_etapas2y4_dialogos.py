@@ -22,7 +22,7 @@ def xkiro_client():
     if not api_key:
         raise RuntimeError(
             "Falta XKIRO_API_KEY en variables de entorno. "
-            "Ponla en Kaggle Secrets → XKIRO_API_KEY."
+            "Defínela con os.environ['XKIRO_API_KEY'] antes de gottalent.run() (o en la celda de configuración)."
         )
     return OpenAI(api_key=api_key, base_url=XKIRO_BASE_URL)
 

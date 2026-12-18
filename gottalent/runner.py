@@ -1,4 +1,4 @@
-import sys, time, traceback, __main__
+import os, sys, time, traceback, __main__
 from pathlib import Path
 from . import stages as S
 
@@ -25,6 +25,10 @@ def _run_stage(n, i, total):
 def run(skip=(), only=None, desde=None, ui=True, extras=True, share=True):
     """Ejecuta setup + UI y la abre SOLO como enlace (sin iframe bajo la celda).
     skip=[...] celdas a saltar · only=[...] solo esas · desde=N empieza en la celda N."""
+    if os.environ.get("GT_SKIP_BOOTSTRAP") != "1":
+        # Comprueba/instala lo que falte (soundfile, gradio, Wan2GP...) con el Python del kernel. Idempotente.
+        from . import bootstrap
+        bootstrap.ensure_all()
     seq = list(only) if only else [n for n in S.SETUP if n not in skip]
     if desde is not None and desde in seq: seq = seq[seq.index(desde):]
     for i, n in enumerate(seq, 1):

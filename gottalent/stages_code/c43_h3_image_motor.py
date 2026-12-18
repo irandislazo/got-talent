@@ -273,6 +273,12 @@ class _H3ImageBackend:
         self._ready.set()
 
     def _start(self, _heal=3):
+        _n = len([l for l in (subprocess.run(["nvidia-smi", "-L"], capture_output=True, text=True).stdout or "").splitlines() if l.strip()])
+        if _n < 2:
+            raise RuntimeError(
+                f"[H3-IMG] Este motor de imagen usa tensor-parallel en 2 GPUs y esta instancia de vast.ai tiene {_n} (RTX 5090). "
+                "No se puede generar la imagen aquí: sube las imágenes de la Etapa 1 manualmente (galería/plantilla) "
+                "o usa una instancia con 2 GPUs.")
         h3img_prepare()
         self._tail.clear()
         try: liberar_vram_qwen_tts('cargar H3-Image')                  # FIX OOM: Qwen3-TTS retenía ~5 GB en GPU 0

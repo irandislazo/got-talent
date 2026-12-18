@@ -1,14 +1,11 @@
 # 🎤 Got Talent — Versión vast.ai (Jupyter, 1× RTX 5090)
 
-Cambios vs Kaggle: rutas `/kaggle/working→/workspace`, `/kaggle/tmp→/workspace/tmp`; **sin compilaciones C++** (sd-cli y qwen-tts.cpp eliminados de la celda 1); Qwen3-TTS = paquete Python `qwen-tts` en venv aislado (celda 6, float16+SDPA); LTX 2.5 con la 5090 (transformer INT8 entero en VRAM, sin tensor-parallel). Imagen (H3/Qwen-Image) y LTX 2.3 siguen en el código pero sin uso.
+Cambios vs Kaggle: rutas `/kaggle/working→/workspace`, `/kaggle/tmp→/workspace/tmp`; **sin compilaciones C++**; Qwen3-TTS = paquete Python `qwen-tts` en venv aislado (celda 6); LTX 2.5 con la 5090 (INT8 en VRAM, sin tensor-parallel).
+El motor de imagen H3 usa tensor-parallel en 2 GPUs: con una sola 5090 avisa con un error claro (sube las imágenes a mano). Qwen-Image (sd-cli) no se compila en vast.ai.
 
-```python
-# 1) solo sesión nueva (instala deps, comprueba torch cu128/sm_120 y REINICIA el kernel)
-import sys; sys.path.insert(0, "/workspace/got-talent"); import gottalent; gottalent.tool("cuda")
-# 2) tras el reinicio
-import sys; sys.path.insert(0, "/workspace/got-talent"); import gottalent; gottalent.run()
-```
-Opcional antes de `run()`: `import os; os.environ["LTX25_DTYPE"]="bf16"` (BF16 nativo en Blackwell).
+**Instalación de dependencias:** `gottalent/bootstrap.py` (idempotente, usa `sys.executable -m pip` = el Python del kernel). Lo llaman la celda 1 (`tool("cuda")`) y `run()`. Con `GT_SKIP_BOOTSTRAP=1` se omite.
+
+Usa `got-talent-vastai.ipynb` (3 celdas: clonar en `/workspace/got-talent`, `tool("cuda")`, `run()`).
 
 ---
 # 🎤 Got Talent — Automatización (proyecto Python)

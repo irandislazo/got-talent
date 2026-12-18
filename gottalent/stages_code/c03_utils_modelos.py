@@ -82,7 +82,7 @@ def hf_download_if_missing(repo_id: str, filename: str, dst_dir: str) -> str:
 # (Reusa tu función original, pero generalizada. Kaggle dataset = persistencia gratuita fuera de /working.)
 def publish_dir_as_kaggle_dataset(dataset_slug: str, src_dir: str, title: str = None, update_existing: bool = True) -> str:
     if PLATFORM != "kaggle":
-        return "Solo Kaggle."
+        return "Desactivado en vast.ai (usa 📦 Plantillas / 📤 Exportar video para respaldar)."
 
     try:
         from kaggle_secrets import UserSecretsClient

@@ -9,5 +9,6 @@ if os.path.exists(QWEN_PY):
 else:
     print("⚠ El venv de Qwen aún no existe (ejecuta primero la celda de Qwen)")
 
-r = subprocess.run(["pip", "install", "-q", "hf_transfer"], capture_output=True, text=True)
+import sys
+r = subprocess.run([sys.executable, "-m", "pip", "install", "-q", "hf_transfer"], capture_output=True, text=True)
 print("entorno principal:", "✅ OK" if r.returncode == 0 else f"❌ {r.stderr[-500:]}")
