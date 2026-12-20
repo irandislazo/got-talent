@@ -8,7 +8,7 @@ import hashlib, os, re, shutil, stat, subprocess, threading, time, urllib.reques
 
 def _say(m): print(m, flush=True)
 
-def ensure_frpc(retries=3):
+def ensure_frpc(retries=2):
     """Deja frpc listo en la ruta donde Gradio lo busca. Devuelve True si está disponible."""
     try:
         from gradio import tunneling as t
@@ -23,7 +23,7 @@ def ensure_frpc(retries=3):
         try:
             _say(f"[tunnel] descargando frpc ({i}/{retries}) ...")
             if shutil.which("curl"):
-                r = subprocess.run(["curl", "-fsSL", "--connect-timeout", "20", "--max-time", "120", "-o", tmp, t.BINARY_URL],
+                r = subprocess.run(["curl", "-fsSL", "--connect-timeout", "10", "--max-time", "120", "-o", tmp, t.BINARY_URL],
                                    capture_output=True, text=True)
                 if r.returncode != 0: raise RuntimeError((r.stderr or "curl falló").strip()[:300])
             else:
@@ -40,24 +40,56 @@ def ensure_frpc(retries=3):
         except OSError: pass
     return False
 
-CF_BIN = "/workspace/tmp/cloudflared"
 CF_URL = "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64"
+# Un volumen añadido en /workspace puede estar montado `noexec` (→ "Permission denied" al ejecutar).
+# Se prueba cada carpeta hasta encontrar una donde el binario realmente se pueda ejecutar.
+CF_DIRS = ["/usr/local/bin", os.path.expanduser("~/.local/bin"), "/root/bin", "/opt", "/tmp", "/var/tmp", "/dev/shm", "/workspace/tmp"]
 _CF_PROC = None
+_CF_BIN = None
+
+def _runs(path):
+    try:
+        r = subprocess.run([path, "--version"], capture_output=True, text=True, timeout=20)
+        return r.returncode == 0
+    except Exception:
+        return False
+
+def _cloudflared_path():
+    """Descarga cloudflared una vez y devuelve una ruta desde la que se puede ejecutar."""
+    global _CF_BIN
+    if _CF_BIN and _runs(_CF_BIN):
+        return _CF_BIN
+    for d in CF_DIRS:                      # ¿ya está en alguna carpeta ejecutable?
+        c = os.path.join(d, "cloudflared")
+        if os.path.isfile(c) and _runs(c):
+            _CF_BIN = c; return c
+    src = None
+    for d in CF_DIRS:                      # descarga en la primera carpeta escribible
+        try:
+            os.makedirs(d, exist_ok=True)
+            c = os.path.join(d, "cloudflared")
+            _say(f"[tunnel] descargando cloudflared → {c} ...")
+            r = subprocess.run(["curl", "-fsSL", "--retry", "3", "--connect-timeout", "20", "-o", c, CF_URL],
+                               capture_output=True, text=True)
+            if r.returncode != 0:
+                raise RuntimeError((r.stderr or "curl falló").strip()[:300])
+            os.chmod(c, 0o755)
+            if _runs(c):
+                _CF_BIN = c; return c
+            _say(f"[tunnel] {d} no permite ejecutar (noexec?), probando otra carpeta ...")
+            src = c if src is None else src
+        except Exception as e:
+            _say(f"[tunnel] {d}: {e}")
+    raise RuntimeError("no se encontró ninguna carpeta con permiso de ejecución para cloudflared")
 
 def cloudflare_url(port, timeout=60):
     """Túnel rápido de Cloudflare (sin cuenta). Devuelve https://xxxx.trycloudflare.com o None."""
     global _CF_PROC
     try:
-        if not os.path.isfile(CF_BIN):
-            os.makedirs(os.path.dirname(CF_BIN), exist_ok=True)
-            _say("[tunnel] descargando cloudflared ...")
-            r = subprocess.run(["curl", "-fsSL", "--retry", "3", "--connect-timeout", "20", "-o", CF_BIN, CF_URL],
-                               capture_output=True, text=True)
-            if r.returncode != 0: raise RuntimeError((r.stderr or "curl falló").strip()[:300])
-            os.chmod(CF_BIN, 0o755)
+        exe = _cloudflared_path()
         if _CF_PROC and _CF_PROC.poll() is None:
             _CF_PROC.terminate()
-        _CF_PROC = subprocess.Popen([CF_BIN, "tunnel", "--no-autoupdate", "--url", f"http://127.0.0.1:{port}"],
+        _CF_PROC = subprocess.Popen([exe, "tunnel", "--no-autoupdate", "--url", f"http://127.0.0.1:{port}"],
                                     stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
         found = {}
         def _read():
