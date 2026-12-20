@@ -60,9 +60,19 @@ def launch_ui(extras=True, share=True):
                         with gr.Tab(title): b.render()
                     except BaseException:
                         print(f"⚠ No se pudo montar «{title}»:\n{traceback.format_exc()}")
+    if share:
+        from . import tunnel
+        tunnel.ensure_frpc()        # descarga/verifica frpc para que gradio.live funcione (reintentos)
     kw = dict(share=share, show_error=True, inline=False, prevent_thread_lock=True)
     if paths: kw["allowed_paths"] = list(dict.fromkeys(paths))
     _, local, public = demo.queue(max_size=10).launch(**kw)
+    if share and not public:
+        from . import tunnel
+        _say = print
+        _say("⚠ No se obtuvo el enlace gradio.live → probando túnel Cloudflare ...")
+        public = tunnel.cloudflare_url(tunnel.port_of(local))
+        if not public:
+            _say("⚠ Tampoco hay túnel Cloudflare. Usa el botón «Connect/Open» de vast.ai (puerto 7860 mapeado) o revisa la red.")
     url = public or local
     print(f"\n{'█'*60}\n🎬 UI LISTA → abre este enlace en una pestaña nueva:\n   {url}\n{'█'*60}")
     NS["UI_URL"] = url
