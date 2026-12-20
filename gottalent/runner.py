@@ -66,15 +66,22 @@ def launch_ui(extras=True, share=True):
     kw = dict(share=share, show_error=True, inline=False, prevent_thread_lock=True)
     if paths: kw["allowed_paths"] = list(dict.fromkeys(paths))
     _, local, public = demo.queue(max_size=10).launch(**kw)
-    if share and not public:
+    cf = None
+    if share:
         from . import tunnel
-        _say = print
-        _say("⚠ No se obtuvo el enlace gradio.live → probando túnel Cloudflare ...")
-        public = tunnel.cloudflare_url(tunnel.port_of(local))
+        print("→ Creando enlace Cloudflare ...")
+        cf = tunnel.cloudflare_url(tunnel.port_of(local))
+        if not cf:
+            print("⚠ No se pudo crear el túnel Cloudflare (¿sin acceso a github.com / cloudflare?).")
         if not public:
-            _say("⚠ Tampoco hay túnel Cloudflare. Usa el botón «Connect/Open» de vast.ai (puerto 7860 mapeado) o revisa la red.")
-    url = public or local
-    print(f"\n{'█'*60}\n🎬 UI LISTA → abre este enlace en una pestaña nueva:\n   {url}\n{'█'*60}")
+            print("⚠ No se obtuvo el enlace gradio.live (frpc no disponible en esta instancia).")
+    url = public or cf or local
+    print(f"\n{'█'*60}\n🎬 UI LISTA → abre cualquiera de estos enlaces en una pestaña nueva:")
+    if public: print(f"   🔗 Gradio:     {public}")
+    if cf:     print(f"   ☁️  Cloudflare: {cf}")
+    if not public and not cf: print(f"   (solo local) {local}")
+    print('█'*60)
+    NS["UI_CLOUDFLARE_URL"], NS["UI_GRADIO_URL"] = cf, public
     NS["UI_URL"] = url
     return url
 
