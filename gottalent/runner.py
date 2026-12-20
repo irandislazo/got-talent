@@ -36,11 +36,7 @@ def run(skip=(), only=None, desde=None, ui=True, extras=True, share=True):
     if ui: return launch_ui(extras=extras, share=share)
 
 def launch_ui(extras=True, share=True):
-    import warnings   # aviso informativo de Gradio 6 (css/theme se siguen aplicando); se silencia
-    warnings.filterwarnings("ignore", message="The parameters have been moved from the Blocks constructor")
     import gradio as gr
-    try: gr.close_all()      # si se relanza la UI en la misma sesión, libera el puerto 7860
-    except Exception: pass
     paths, orig = [], gr.Blocks.launch
     def _fake(self, *a, **k):                    # captura allowed_paths, no lanza nada
         paths.extend(k.get("allowed_paths") or []); return (self, None, None)
@@ -64,35 +60,11 @@ def launch_ui(extras=True, share=True):
                         with gr.Tab(title): b.render()
                     except BaseException:
                         print(f"⚠ No se pudo montar «{title}»:\n{traceback.format_exc()}")
-    if share:
-        from . import tunnel
-        tunnel.ensure_frpc()        # descarga/verifica frpc para que gradio.live funcione (reintentos)
     kw = dict(share=share, show_error=True, inline=False, prevent_thread_lock=True)
-    if os.environ.get("VAST_TCP_PORT_7860"): kw["server_name"] = "0.0.0.0"   # puerto expuesto en vast.ai
     if paths: kw["allowed_paths"] = list(dict.fromkeys(paths))
     _, local, public = demo.queue(max_size=10).launch(**kw)
-    cf = pg = None
-    direct = None
-    if share:
-        from . import tunnel
-        direct = tunnel.vast_direct_url()
-        port = tunnel.port_of(local)
-        print("→ Creando enlace Cloudflare ...")
-        cf = tunnel.cloudflare_url(port)
-        if not cf:
-            print("→ Cloudflare no disponible; probando túnel pinggy (SSH 443, sin descargas) ...")
-            pg = tunnel.pinggy_url(port)
-        if not public:
-            print("⚠ No se obtuvo el enlace gradio.live (frpc no disponible en esta instancia).")
-    url = public or cf or pg or local
-    print(f"\n{'█'*60}\n🎬 UI LISTA → abre cualquiera de estos enlaces en una pestaña nueva:")
-    if public: print(f"   🔗 Gradio:     {public}")
-    if cf:     print(f"   ☁️  Cloudflare: {cf}")
-    if pg:     print(f"   🌐 Pinggy:     {pg}   (dura 60 min; si pide aviso, acepta)")
-    if direct: print(f"   🖥  vast.ai directo: {direct}")
-    if not (public or cf or pg or direct): print(f"   (solo local) {local}")
-    print('█'*60)
-    NS["UI_CLOUDFLARE_URL"], NS["UI_GRADIO_URL"] = cf, public
+    url = public or local
+    print(f"\n{'█'*60}\n🎬 UI LISTA → abre este enlace en una pestaña nueva:\n   {url}\n{'█'*60}")
     NS["UI_URL"] = url
     return url
 

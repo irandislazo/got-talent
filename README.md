@@ -16,12 +16,12 @@ El runner las ejecuta en orden en el mismo espacio global que un kernel (mismos 
 
 ## Uso en Kaggle (2 celdas)
 ```python
-!rm -rf /workspace/got-talent && git clone -q --depth 1 https://github.com/irandislazo/got-talent.git /workspace/got-talent
+!rm -rf /kaggle/working/got-talent && git clone -q --depth 1 https://github.com/TU_USUARIO/got-talent.git /kaggle/working/got-talent
 ```
 ```python
-import sys; sys.path.insert(0, "/workspace/got-talent"); import gottalent; gottalent.run()
+import sys; sys.path.insert(0, "/kaggle/working/got-talent"); import gottalent; gottalent.run()
 ```
-**Paso 0 (celda aparte, solo en sesión nueva):** `import sys; sys.path.insert(0,"/workspace/got-talent"); import gottalent; gottalent.tool("cuda")` → compila CUDA y reinicia el kernel (confirma el reinicio). Después ejecuta el paso del `run()`.
+**Paso 0 (celda aparte, solo en sesión nueva):** `import sys; sys.path.insert(0,"/kaggle/working/got-talent"); import gottalent; gottalent.tool("cuda")` → compila CUDA y reinicia el kernel (confirma el reinicio). Después ejecuta el paso del `run()`.
 
 Al terminar imprime el enlace público (`share`) de la UI; ábrelo en otra pestaña (no se muestra bajo la celda).
 
