@@ -42,68 +42,118 @@ def ensure_frpc(retries=2):
 
 CF_URL = "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64"
 # Un volumen añadido en /workspace puede estar montado `noexec` (→ "Permission denied" al ejecutar).
-# Se prueba cada carpeta hasta encontrar una donde el binario realmente se pueda ejecutar.
-CF_DIRS = ["/usr/local/bin", os.path.expanduser("~/.local/bin"), "/root/bin", "/opt", "/tmp", "/var/tmp", "/dev/shm", "/workspace/tmp"]
+CF_DIRS = ["/usr/local/bin", os.path.expanduser("~/.local/bin"), "/opt", "/tmp", "/var/tmp", "/dev/shm", "/workspace/tmp"]
 _CF_PROC = None
 _CF_BIN = None
+_PG_PROC = None
 
 def _runs(path):
     try:
-        r = subprocess.run([path, "--version"], capture_output=True, text=True, timeout=20)
-        return r.returncode == 0
+        return subprocess.run([path, "--version"], capture_output=True, text=True, timeout=20).returncode == 0
     except Exception:
         return False
 
+def _download(url, dest, max_time=90, label="archivo"):
+    """curl con límite de tiempo, aborta si la velocidad cae a ~0 y muestra el progreso cada 5 s."""
+    p = subprocess.Popen(["curl", "-fsSL", "--connect-timeout", "15", "--max-time", str(max_time),
+                          "--speed-limit", "20000", "--speed-time", "20", "-o", dest, url],
+                         stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+    t0, last = time.time(), -1
+    while p.poll() is None:
+        time.sleep(5)
+        sz = os.path.getsize(dest) if os.path.exists(dest) else 0
+        if sz != last:
+            _say(f"[tunnel]   {label}: {sz/1e6:.1f} MB ({time.time()-t0:.0f}s)"); last = sz
+        else:
+            _say(f"[tunnel]   {label}: sin progreso ({time.time()-t0:.0f}s) ...")
+    if p.returncode != 0:
+        raise RuntimeError(f"descarga de {label} falló (curl {p.returncode}): {(p.stderr.read() or '').strip()[:200]}")
+
 def _cloudflared_path():
-    """Descarga cloudflared una vez y devuelve una ruta desde la que se puede ejecutar."""
+    """Devuelve una ruta desde la que cloudflared se pueda EJECUTAR (descarga una sola vez)."""
     global _CF_BIN
-    if _CF_BIN and _runs(_CF_BIN):
-        return _CF_BIN
-    for d in CF_DIRS:                      # ¿ya está en alguna carpeta ejecutable?
+    if _CF_BIN and _runs(_CF_BIN): return _CF_BIN
+    for d in CF_DIRS:
         c = os.path.join(d, "cloudflared")
         if os.path.isfile(c) and _runs(c):
             _CF_BIN = c; return c
-    src = None
-    for d in CF_DIRS:                      # descarga en la primera carpeta escribible
+    base = None
+    for d in CF_DIRS:                                   # primera carpeta escribible
         try:
             os.makedirs(d, exist_ok=True)
             c = os.path.join(d, "cloudflared")
-            _say(f"[tunnel] descargando cloudflared → {c} ...")
-            r = subprocess.run(["curl", "-fsSL", "--retry", "3", "--connect-timeout", "20", "-o", c, CF_URL],
-                               capture_output=True, text=True)
-            if r.returncode != 0:
-                raise RuntimeError((r.stderr or "curl falló").strip()[:300])
-            os.chmod(c, 0o755)
+            _say(f"[tunnel] descargando cloudflared → {c} (máx. 90 s) ...")
+            _download(CF_URL, c, 90, "cloudflared")
+            base = c; break
+        except PermissionError:
+            continue
+    if base is None:
+        raise RuntimeError("no se pudo descargar cloudflared")
+    os.chmod(base, 0o755)
+    if _runs(base):
+        _CF_BIN = base; return base
+    for d in CF_DIRS:                                   # noexec: copiar a otra carpeta SIN volver a descargar
+        try:
+            c = os.path.join(d, "cloudflared")
+            if c == base: continue
+            os.makedirs(d, exist_ok=True); shutil.copy(base, c); os.chmod(c, 0o755)
             if _runs(c):
                 _CF_BIN = c; return c
-            _say(f"[tunnel] {d} no permite ejecutar (noexec?), probando otra carpeta ...")
-            src = c if src is None else src
-        except Exception as e:
-            _say(f"[tunnel] {d}: {e}")
-    raise RuntimeError("no se encontró ninguna carpeta con permiso de ejecución para cloudflared")
+        except Exception:
+            continue
+    raise RuntimeError("ninguna carpeta permite ejecutar cloudflared (noexec)")
+
+def _spawn_and_find(cmd, pattern, timeout, name):
+    proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    found = {}
+    def _read():
+        for line in proc.stdout:
+            m = re.search(pattern, line)
+            if m and "url" not in found: found["url"] = m.group(0)
+    threading.Thread(target=_read, daemon=True).start()
+    t0 = time.time()
+    while time.time() - t0 < timeout and "url" not in found and proc.poll() is None:
+        time.sleep(1)
+    if "url" not in found:
+        _say(f"[tunnel] {name}: sin URL tras {time.time()-t0:.0f}s"); proc.terminate()
+        return None, None
+    return found["url"], proc
 
 def cloudflare_url(port, timeout=60):
-    """Túnel rápido de Cloudflare (sin cuenta). Devuelve https://xxxx.trycloudflare.com o None."""
+    """Túnel rápido de Cloudflare (sin cuenta). https://xxxx.trycloudflare.com o None."""
     global _CF_PROC
     try:
         exe = _cloudflared_path()
-        if _CF_PROC and _CF_PROC.poll() is None:
-            _CF_PROC.terminate()
-        _CF_PROC = subprocess.Popen([exe, "tunnel", "--no-autoupdate", "--url", f"http://127.0.0.1:{port}"],
-                                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-        found = {}
-        def _read():
-            for line in _CF_PROC.stdout:
-                m = re.search(r"https://[a-z0-9-]+\.trycloudflare\.com", line)
-                if m and "url" not in found: found["url"] = m.group(0)
-        threading.Thread(target=_read, daemon=True).start()
-        t0 = time.time()
-        while time.time() - t0 < timeout and "url" not in found and _CF_PROC.poll() is None:
-            time.sleep(1)
-        return found.get("url")
+        if _CF_PROC and _CF_PROC.poll() is None: _CF_PROC.terminate()
+        url, _CF_PROC = _spawn_and_find([exe, "tunnel", "--no-autoupdate", "--url", f"http://127.0.0.1:{port}"],
+                                        r"https://[a-z0-9-]+\.trycloudflare\.com", timeout, "cloudflared")
+        return url
     except Exception as e:
         _say(f"[tunnel] ⚠ cloudflared falló: {e}")
         return None
+
+def pinggy_url(port, timeout=45):
+    """Respaldo SIN descargas: túnel por SSH (puerto 443) con pinggy.io. Dura 60 min (plan gratis)."""
+    global _PG_PROC
+    try:
+        if not shutil.which("ssh"):
+            pre = ["sudo", "-n"] if (hasattr(os, "geteuid") and os.geteuid() != 0 and shutil.which("sudo")) else []
+            subprocess.run(pre + ["apt-get", "install", "-y", "openssh-client"], capture_output=True, text=True, timeout=120)
+        if not shutil.which("ssh"):
+            raise RuntimeError("no hay cliente ssh")
+        if _PG_PROC and _PG_PROC.poll() is None: _PG_PROC.terminate()
+        cmd = ["ssh", "-p", "443", "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null",
+               "-o", "ServerAliveInterval=30", "-o", "ConnectTimeout=15", f"-R0:127.0.0.1:{port}", "free@a.pinggy.io"]
+        url, _PG_PROC = _spawn_and_find(cmd, r"https://[a-z0-9.-]+\.pinggy\.(?:link|io)", timeout, "pinggy")
+        return url
+    except Exception as e:
+        _say(f"[tunnel] ⚠ pinggy falló: {e}")
+        return None
+
+def vast_direct_url():
+    """Si el puerto 7860 está expuesto en la plantilla de vast.ai, devuelve http://IP:PUERTO_EXTERNO."""
+    ip, pt = os.environ.get("PUBLIC_IPADDR"), os.environ.get("VAST_TCP_PORT_7860")
+    return f"http://{ip}:{pt}" if ip and pt else None
 
 def port_of(local_url):
     m = re.search(r":(\d+)", local_url or "")
