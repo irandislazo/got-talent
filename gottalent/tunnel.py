@@ -119,15 +119,51 @@ def _spawn_and_find(cmd, pattern, timeout, name):
         return None, None
     return found["url"], proc
 
-def cloudflare_url(port, timeout=60):
-    """Túnel rápido de Cloudflare (sin cuenta). https://xxxx.trycloudflare.com o None."""
-    global _CF_PROC
+_CF_PROCS = {}   # puerto -> proceso (un túnel por UI; lanzar una mini-app no mata el de la UI principal)
+
+def _dns_published(host):
+    """Pregunta a Cloudflare DNS-over-HTTPS (sin cachés locales). True/False, o None si no hay respuesta."""
+    try:
+        import json
+        req = urllib.request.Request(f"https://cloudflare-dns.com/dns-query?name={host}&type=A",
+                                     headers={"accept": "application/dns-json"})
+        return bool(json.loads(urllib.request.urlopen(req, timeout=5).read()).get("Answer"))
+    except Exception:
+        return None
+
+def cloudflare_url(port, timeout=120):
+    """Túnel rápido de Cloudflare (sin cuenta). Devuelve https://xxxx.trycloudflare.com SOLO cuando ya es accesible.
+    --protocol http2: QUIC/UDP está bloqueado en muchos hosts baratos y cloudflared tarda minutos en el fallback.
+    Un navegador que pide el nombre antes de que exista en DNS lo cachea como 'no existe' → se espera a publicarlo."""
     try:
         exe = _cloudflared_path()
-        if _CF_PROC and _CF_PROC.poll() is None: _CF_PROC.terminate()
-        url, _CF_PROC = _spawn_and_find([exe, "tunnel", "--no-autoupdate", "--url", f"http://127.0.0.1:{port}"],
-                                        r"https://[a-z0-9-]+\.trycloudflare\.com", timeout, "cloudflared")
-        return url
+        old = _CF_PROCS.get(port)
+        if old and old.poll() is None: old.terminate()
+        proc = subprocess.Popen([exe, "tunnel", "--no-autoupdate", "--protocol", "http2", "--url", f"http://127.0.0.1:{port}"],
+                                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
+        _CF_PROCS[port] = proc
+        try:
+            import atexit; atexit.register(proc.kill)
+        except Exception:
+            pass
+        st = {"url": None, "reg": False}
+        def _read():
+            for line in proc.stdout:                       # seguir drenando para que cloudflared no se bloquee
+                m = re.search(r"https://(?!api\.)[a-z0-9-]+\.trycloudflare\.com", line)
+                if m and not st["url"]: st["url"] = m.group(0)
+                if "Registered tunnel connection" in line: st["reg"] = True
+        threading.Thread(target=_read, daemon=True).start()
+        t0, reg_at = time.time(), None
+        while time.time() - t0 < timeout and proc.poll() is None:
+            if st["reg"] and reg_at is None: reg_at = time.time()
+            if st["url"] and reg_at:
+                pub = _dns_published(st["url"].split("//", 1)[1])
+                if pub or (pub is None and time.time() - reg_at > 15):
+                    return st["url"]
+            time.sleep(2)
+        _say(f"[tunnel] cloudflared: sin enlace utilizable tras {time.time()-t0:.0f}s")
+        proc.terminate()
+        return None
     except Exception as e:
         _say(f"[tunnel] ⚠ cloudflared falló: {e}")
         return None

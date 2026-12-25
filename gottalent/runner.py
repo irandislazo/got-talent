@@ -35,6 +35,19 @@ def run(skip=(), only=None, desde=None, ui=True, extras=True, share=True):
         _run_stage(n, i, len(seq))
     if ui: return launch_ui(extras=extras, share=share)
 
+def _cloudflare_for(local, public):
+    """Túnel Cloudflare hacia la UI local, SOLO si gradio.live no está disponible (hosts baratos sin frpc).
+    Nunca lanza excepción: si falla, la UI sigue disponible por gradio.live/local. GT_NO_CLOUDFLARE=1 lo desactiva."""
+    if os.environ.get("GT_NO_CLOUDFLARE") == "1" or not local or public:
+        return None                               # si gradio.live funciona se deja todo como estaba
+    try:
+        from . import tunnel
+        print("🌐 Abriendo túnel Cloudflare (espera 'listo' antes de abrir el enlace)...", flush=True)
+        return tunnel.cloudflare_url(tunnel.port_of(local))
+    except BaseException as e:
+        print(f"⚠ Túnel Cloudflare no disponible: {e}")
+        return None
+
 def launch_ui(extras=True, share=True):
     import gradio as gr
     paths, orig = [], gr.Blocks.launch
@@ -62,9 +75,16 @@ def launch_ui(extras=True, share=True):
                         print(f"⚠ No se pudo montar «{title}»:\n{traceback.format_exc()}")
     kw = dict(share=share, show_error=True, inline=False, prevent_thread_lock=True)
     if paths: kw["allowed_paths"] = list(dict.fromkeys(paths))
-    _, local, public = demo.queue(max_size=10).launch(**kw)
-    url = public or local
-    print(f"\n{'█'*60}\n🎬 UI LISTA → abre este enlace en una pestaña nueva:\n   {url}\n{'█'*60}")
+    try:
+        _, local, public = demo.queue(max_size=10).launch(**kw)
+    except Exception as e:                       # share=True puede fallar en hosts sin acceso a frpc/gradio.live
+        print(f"⚠ Enlace gradio.live no disponible ({str(e)[:160]}). Se usa Cloudflare.")
+        kw["share"] = False
+        _, local, public = demo.queue(max_size=10).launch(**kw)
+    cf = _cloudflare_for(local, public)
+    url = cf or public or local
+    print(f"\n{'█'*60}\n🎬 UI LISTA → abre este enlace en una pestaña nueva:\n   {url}")
+    print('█'*60)
     NS["UI_URL"] = url
     return url
 
@@ -78,7 +98,19 @@ def tool(nombre):
         orig = gr.Blocks.launch
         def _l(self, *a, **k):
             k["inline"] = False
-            return orig(self, *a, **k)
+            try:
+                r = orig(self, *a, **k)
+            except Exception:                    # share=True fallido (sin gradio.live): reintentar solo local
+                k["share"] = False
+                r = orig(self, *a, **k)
+            try:
+                local, public = r[1], r[2]
+                if not public:                   # mini-apps: si no hay gradio.live, enlace Cloudflare
+                    cf = _cloudflare_for(local, public)
+                    if cf: print(f"\n🔗 Enlace público: {cf}\n", flush=True)
+            except BaseException:
+                pass
+            return r
         gr.Blocks.launch = _l
     except Exception:
         pass

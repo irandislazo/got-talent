@@ -72,14 +72,14 @@ def _sound_ok():
 
 
 def ensure_system_packages():
-    need = [b for b in ("git", "ffmpeg", "sox") if not shutil.which(b)]
+    need = [b for b in ("git", "ffmpeg", "sox", "curl") if not shutil.which(b)]
     lib_ok = subprocess.run("ldconfig -p | grep -q libsndfile", shell=True).returncode == 0
     if not need and lib_ok:
         return False
     pre = _root_prefix()
     _say("→ apt: instalando git ffmpeg libsndfile1 sox ...")
     _run(pre + ["apt-get", "update", "-y"], fatal=False)
-    r = _run(pre + ["apt-get", "install", "-y", "git", "ffmpeg", "libsndfile1", "sox"], fatal=False)
+    r = _run(pre + ["apt-get", "install", "-y", "git", "ffmpeg", "libsndfile1", "sox", "curl"], fatal=False)
     if r.returncode != 0:
         _say("⚠ apt-get falló (¿sin permisos?). Si faltan ffmpeg/libsndfile instálalos a mano.")
     return True
