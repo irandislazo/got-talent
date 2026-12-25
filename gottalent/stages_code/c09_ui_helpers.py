@@ -34,11 +34,14 @@ def ui_set_current(video_dir: str, template_slug: str):
     save_ui_state(UI_STATE)
 
 def get_current_vp() -> VideoProject:
-    if not CURRENT_VIDEO_DIR or not os.path.isdir(CURRENT_VIDEO_DIR):
+    # La UI (Celda 18) guarda el video activo en _CUR_VP_DIR. CURRENT_VIDEO_DIR
+    # solo se lee al arrancar y queda desfasado al crear o cargar otro video.
+    video_dir = globals().get("_CUR_VP_DIR") or CURRENT_VIDEO_DIR
+    if not video_dir or not os.path.isdir(video_dir):
         raise RuntimeError(
             "No hay video activo. Crea un proyecto de video primero."
         )
-    return VideoProject(CURRENT_VIDEO_DIR)
+    return VideoProject(video_dir)
 
 # ---------------------------------------------------------------
 # Funciones auxiliares de UI reutilizadas por Celda 18
